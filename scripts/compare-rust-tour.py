@@ -8,5 +8,7 @@ def hashes(root):
     return {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest()
             for p in root.rglob('*') if p.is_file()}
 a, b = map(Path, sys.argv[1:])
+# Two missing or empty packages are not a reproducible build.
+assert hashes(a), f'{a} contains no package files'
 assert hashes(a) == hashes(b), 'Rust tour rebuild is not byte reproducible'
 print(f'PASS: {len(hashes(a))} package files have identical sha256')

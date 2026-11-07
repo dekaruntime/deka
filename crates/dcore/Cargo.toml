@@ -1,7 +1,0 @@
-[package]
-name = "dcore"
-version.workspace = true
-edition = "2024"
-
-[dependencies]
-deka-cli-core = { version = "0.5.0", default-features = false, features = ["registry"] }

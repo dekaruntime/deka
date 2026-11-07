@@ -1,5 +1,5 @@
-# Required checks execute the compiler, VM, UI and executable delivered today.
-# Historical DSC/V8/React integration checks belong to the retired delivery path.
+# Required checks build and test the deka-ui crates, the compiled tour and its browser run.
+# DekaScript (compiler, VM, CLI) retired in deka#1470; its checks left with it.
 name: CI
 on:
   pull_request:

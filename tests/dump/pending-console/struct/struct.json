@@ -1,5 +1,0 @@
-{
-  "title": "console.log formats a struct as Name { field: value, ... }",
-  "stage": "run",
-  "notes": "Printable category: struct"
-}

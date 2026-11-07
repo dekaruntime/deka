@@ -27,7 +27,7 @@ and event bridge.
 
 Follow note 08 in order: lasting tree/identity, binding patches, checked node
 handles, reads, writes, listeners, then browser integration. Each implementation
-has a dedicated issue/PR and preserves the corpus gate.
+has a dedicated issue/PR and keeps the deka-ui gates passing.
 
 Prove these effects through the actual component/session path:
 

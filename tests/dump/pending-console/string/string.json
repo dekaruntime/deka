@@ -1,5 +1,0 @@
-{
-  "title": "console.log prints a top-level string raw (no quotes)",
-  "stage": "run",
-  "notes": "Printable category: string"
-}
