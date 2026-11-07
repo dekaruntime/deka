@@ -63,6 +63,18 @@ CASES = [
     ('menu-roving-focus', COMPONENTS,
      '                                focus(next);', '                                let _ = next;',
      'menu_pointer_keyboard_roving_wrap_disabled_escape_restore_and_signal'),
+    ('provided-theme-default', COMPONENTS,
+     'crate::use_context::<Signal<Theme>>().unwrap_or_else(|| signal(Theme::Light))',
+     'signal(Theme::Light)',
+     'provided_theme_reaches_nested_and_later_mounted_components_and_subtree_override_wins'),
+    ('provided-context-dynamic-mount', VIEW,
+     'crate::context::restore(&context, || value().into_view())',
+     'value().into_view()',
+     'provided_theme_reaches_nested_and_later_mounted_components_and_subtree_override_wins'),
+    ('provided-context-keyed-row', VIEW,
+     'row: Box::new(move |key| crate::context::restore(&context, || row(key))),',
+     'row: Box::new(move |key| row(key)),',
+     'provided_theme_reaches_nested_and_later_mounted_components_and_subtree_override_wins'),
 ]
 # The theme test observes controls, so revert their surface/accent too.
 def mutation(name, text):

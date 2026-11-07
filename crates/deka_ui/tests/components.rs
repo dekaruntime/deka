@@ -363,6 +363,99 @@ fn live_theme_signal_changes_all_components_without_replacing_controls() {
     assert!(app.take_errors().is_empty());
 }
 
+/// The class of the element with this accessible label; `None` labels the
+/// keyed list row, the only button without one in the fixture below.
+fn class_of(app: &UiApp, label: Option<&str>) -> String {
+    for selector in ["button", "input", "span", "div"] {
+        for element in app.tree().query_all(selector).unwrap() {
+            if element.get_attribute("aria-label").as_deref() == label
+                && (label.is_some() || selector == "button")
+            {
+                return element.get_attribute("class").unwrap();
+            }
+        }
+    }
+    panic!("no element labelled {label:?}");
+}
+fn themed(class: &str) -> Theme {
+    let dark = Theme::Dark.tokens();
+    let light = Theme::Light.tokens();
+    let has = |tokens: ThemeTokens| {
+        class.contains(&format!("bg-[{}]", tokens.surface))
+            || class.contains(&format!("bg-[{}]", tokens.accent))
+    };
+    match (has(light), has(dark)) {
+        (true, false) => Theme::Light,
+        (false, true) => Theme::Dark,
+        _ => panic!("class is not themed by exactly one theme: {class}"),
+    }
+}
+
+#[test]
+fn provided_theme_reaches_nested_and_later_mounted_components_and_subtree_override_wins() {
+    let mut state = None;
+    let app = UiApp::new(|| {
+        let root = signal(Theme::Light);
+        let inner = signal(Theme::Dark);
+        let late = signal(false);
+        state = Some((root, inner, late));
+        // No component below takes a theme prop.
+        provide_context(root, || {
+            view! {<view>
+                <Button label="Root action" on_press={||{}}/>
+                <Input label="Root input" value={signal(String::new())}/>
+                <List label="Projects" selected={signal(None)} items={signal(vec![ListItem::new("a","Alpha")])}/>
+                <Tabs id="tabs" label="Workspace" selected={signal("a".into())}
+                    items={vec![TabItem::new("a", "Overview", || view! {<Button label="Panel action" on_press={||{}}/>})]}/>
+                <Toast message={signal("Saved".into())} open={signal(true)}/>
+                <Dialog id="dialog" label="Profile" open={signal(true)}
+                    content={|| view! {<Input label="Dialog input" value={signal(String::new())}/>}}/>
+                {move || late.get().unwrap().then(|| view! {<Badge label={signal("Late".into())}/>})}
+                {View::keyed(|| vec!["row".into()], |_| view! {<Button label="Row action" on_press={||{}}/>})}
+                {provide_context(inner, || view! {<view><Button label="Override action" on_press={||{}}/></view>})}
+            </view>}
+        })
+    });
+    let (root, inner, late) = state.unwrap();
+    let followers = [
+        Some("Root action"),
+        Some("Root input"),
+        None,
+        Some("Overview"),
+        Some("Panel action"),
+        Some("Saved"),
+        Some("Dismiss notification"),
+        Some("Profile"),
+        Some("Dialog input"),
+        Some("Close dialog"),
+        Some("Row action"),
+    ];
+    let all = |theme: Theme, labels: &[Option<&str>]| {
+        for label in labels {
+            assert_eq!(themed(&class_of(&app, *label)), theme, "{label:?}");
+        }
+    };
+    all(Theme::Light, &followers);
+    all(Theme::Dark, &[Some("Override action")]);
+    // Mounted after construction, still inside the provided root theme.
+    late.set(true);
+    all(Theme::Light, &[Some("Late")]);
+
+    let buttons = app.tree().query_all("button").unwrap();
+    root.set(Theme::Dark);
+    all(Theme::Dark, &followers);
+    all(Theme::Dark, &[Some("Late"), Some("Override action")]);
+    // The override follows its own signal, not the root's.
+    inner.set(Theme::Light);
+    all(Theme::Light, &[Some("Override action")]);
+    root.set(Theme::Light);
+    all(Theme::Light, &followers);
+    all(Theme::Light, &[Some("Late")]);
+    // Switching patched the mounted controls; nothing was rebuilt.
+    assert_eq!(app.tree().query_all("button").unwrap(), buttons);
+    assert!(app.take_errors().is_empty());
+}
+
 #[test]
 fn enter_exit_and_repeat_press_present_motion_and_reduced_motion_snaps() {
     use deka_native_ui::animation::Animator;

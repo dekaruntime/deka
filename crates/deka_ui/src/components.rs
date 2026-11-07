@@ -2,6 +2,14 @@
 use crate::{Event, EventKind, Signal, View, component, derived, node_ref, signal};
 use std::rc::Rc;
 
+/// The theme a component uses when it is given no `theme` prop: the nearest
+/// `provide_context(theme, || ..)` around where it is written, else Light.
+/// Providing a `Signal<Theme>` once themes a whole subtree; setting that
+/// signal patches every mounted control without re-running constructors.
+pub fn current_theme() -> Signal<Theme> {
+    crate::use_context::<Signal<Theme>>().unwrap_or_else(|| signal(Theme::Light))
+}
+
 /// Explicit theme selection. A shared signal switches already mounted controls.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Theme {
@@ -96,7 +104,7 @@ pub fn Button(
     label: String,
     on_press: Rc<dyn Fn()>,
     #[prop(default)] id: String,
-    #[prop(default = signal(Theme::Light))] theme: Signal<Theme>,
+    #[prop(default = current_theme())] theme: Signal<Theme>,
     #[prop(default = signal(false))] disabled: Signal<bool>,
 ) -> View {
     let presses = signal(0u64);
@@ -133,7 +141,7 @@ pub fn Input(
     value: Signal<String>,
     #[prop(default)] id: String,
     #[prop(default)] placeholder: String,
-    #[prop(default = signal(Theme::Light))] theme: Signal<Theme>,
+    #[prop(default = current_theme())] theme: Signal<Theme>,
     #[prop(default = signal(false))] disabled: Signal<bool>,
 ) -> View {
     identified(
@@ -180,7 +188,7 @@ pub fn List(
     items: Signal<Vec<ListItem>>,
     selected: Signal<Option<String>>,
     #[prop(default)] id: String,
-    #[prop(default = signal(Theme::Light))] theme: Signal<Theme>,
+    #[prop(default = current_theme())] theme: Signal<Theme>,
 ) -> View {
     // Reorders don't change this shared lookup. Row bindings clone one Rc,
     // rather than cloning and scanning the full collection for every field.
@@ -278,7 +286,7 @@ pub fn Tabs(
     label: String,
     items: Vec<TabItem>,
     selected: Signal<String>,
-    #[prop(default = signal(Theme::Light))] theme: Signal<Theme>,
+    #[prop(default = current_theme())] theme: Signal<Theme>,
 ) -> View {
     let mut unique = std::collections::BTreeSet::new();
     if id.is_empty()
@@ -395,7 +403,9 @@ pub fn Tabs(
                     }
                 })
                 .child(View::dynamic(move || {
-                    (active.get().unwrap_or_default() == key).then(|| panel())
+                    // Panel content follows this control's theme, prop or provided.
+                    (active.get().unwrap_or_default() == key)
+                        .then(|| crate::provide_context(theme, || panel()))
                 }))
         })
         .collect::<Vec<_>>();
@@ -418,7 +428,7 @@ pub fn Tabs(
 pub fn Badge(
     label: Signal<String>,
     #[prop(default)] id: String,
-    #[prop(default = signal(Theme::Light))] theme: Signal<Theme>,
+    #[prop(default = current_theme())] theme: Signal<Theme>,
 ) -> View {
     identified(
         View::element("span")
@@ -442,17 +452,20 @@ pub fn Toast(
     message: Signal<String>,
     open: Signal<bool>,
     #[prop(default)] id: String,
-    #[prop(default = signal(Theme::Light))] theme: Signal<Theme>,
+    #[prop(default = current_theme())] theme: Signal<Theme>,
 ) -> View {
+    // What the toast constructs, its own button included, follows its theme.
     View::dynamic(move || {
-        open.get().unwrap_or(false).then(|| {
+        crate::provide_context(theme, || {
+            open.get().unwrap_or(false).then(|| {
         identified(View::element("div")
             .attr("role", "status")
             .attr("aria-label", move || message.get().unwrap_or_default())
             .attr("class", move || format!("p-4 gap-3 rounded-lg {} {} {}", theme.get().unwrap_or_default().surface_class(), MotionPreset::Enter.classes(), MotionPreset::Exit.classes()))
             .child(View::live_text(move || message.get().unwrap_or_default()))
-            .child(crate::view! {<Button label="Dismiss notification" theme={theme} on_press={move || open.set(false)}/>}), id.clone())
+            .child(crate::view! {<Button label="Dismiss notification" on_press={move || open.set(false)}/>}), id.clone())
     })
+        })
     })
 }
 
@@ -465,13 +478,15 @@ pub fn Dialog(
     label: String,
     open: Signal<bool>,
     content: Rc<dyn Fn() -> View>,
-    #[prop(default = signal(Theme::Light))] theme: Signal<Theme>,
+    #[prop(default = current_theme())] theme: Signal<Theme>,
 ) -> View {
     if id.is_empty() || label.is_empty() {
         return View::error("Dialog requires a nonempty id and label");
     }
+    // Content and the close button follow the dialog's theme, prop or provided.
     View::dynamic(move || {
-        open.get().unwrap_or(false).then(|| {
+        crate::provide_context(theme, || {
+            open.get().unwrap_or(false).then(|| {
         View::element("div")
             .attr("id", id.clone())
             .attr("role", "dialog")
@@ -486,8 +501,9 @@ pub fn Dialog(
             })
             .child(View::element("p").attr("class", "text-xl").child(label.clone()))
             .child(content())
-            .child(crate::view! {<Button label="Close dialog" theme={theme} on_press={move || open.set(false)}/>})
+            .child(crate::view! {<Button label="Close dialog" on_press={move || open.set(false)}/>})
     })
+        })
     })
 }
 
@@ -520,7 +536,7 @@ pub fn Menu(
     id: String,
     label: String,
     items: Vec<MenuAction>,
-    #[prop(default = signal(Theme::Light))] theme: Signal<Theme>,
+    #[prop(default = current_theme())] theme: Signal<Theme>,
 ) -> View {
     let mut unique = std::collections::BTreeSet::new();
     if id.is_empty()

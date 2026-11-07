@@ -11,12 +11,11 @@ use deka_ui::{components::{Button, Input, Theme}, prelude::*};
 fn App() -> View {
     let name = signal("Sami".to_owned());
     let theme = signal(Theme::Light);
-    view! { <view class="p-4 gap-3">
-        <Input label="Name" value={name} theme={theme}/>
-        <Button label="Clear" theme={theme}
-            on_press={move || name.set(String::new())}/>
+    provide_context(theme, || view! { <view class="p-4 gap-3">
+        <Input label="Name" value={name}/>
+        <Button label="Clear" on_press={move || name.set(String::new())}/>
         <p>"Hello {name}"</p>
-    </view> }
+    </view> })
 }
 ```
 
@@ -26,8 +25,23 @@ react to signals without re-running their constructors.
 
 ## Theme and motion
 
-Pass the same `Signal<Theme>` to each component. `theme.set(Theme::Dark)` patches
-already mounted controls. Defaults use light. `Theme::tokens()` exposes semantic
+Provide a `Signal<Theme>` once with `provide_context(theme, || view! {...})`.
+Every component constructed inside it uses that theme. That includes views
+mounted later: dialog content, tab panels, toast buttons, keyed rows and
+`{move || ...}` children. `theme.set(Theme::Dark)` patches already mounted
+controls without re-running their constructors. A nested
+`provide_context(other_theme, || ...)` overrides it for that subtree only. A
+component's `theme` prop still wins over the provided theme for that component,
+and Toast, Dialog and Tabs pass their own theme on to what they contain. With no
+provided theme and no prop, components use light. `components::current_theme()`
+returns the theme a component would pick at that point.
+
+`provide_context` / `use_context::<T>()` work for any `Clone + 'static` value,
+not only themes: the nearest provided `T` wins. Read context while constructing
+(in a component body or view), not inside event handlers. Capture the value
+instead.
+
+`Theme::tokens()` exposes semantic
 background, surface, foreground, muted, accent and accent-foreground colours;
 `page_class()` and `surface_class()` apply them to ordinary views. The palette
 matches zega.dev's warm surfaces and green accents.
@@ -45,7 +59,7 @@ signal updates or actions.
 Button requires a visible `label` and an `on_press` callback: a plain closure
 (`on_press={move || count.set(0)}`) or an `Rc<dyn Fn()>` you already share. Input
 requires a `label` and `Signal<String>` `value`. Both accept optional `id`, a
-shared `theme`, and a `Signal<bool>` `disabled`. Input also accepts a placeholder.
+`theme` override, and a `Signal<bool>` `disabled`. Input also accepts a placeholder.
 Labels are exposed through the retained accessibility tree. Disabled controls
 are skipped by keyboard focus and platform actions.
 

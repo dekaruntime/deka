@@ -212,3 +212,32 @@ fn callback_props_take_plain_closures_signal_mutation_and_existing_rcs() {
     assert_eq!(shared_presses.get().unwrap(), 2);
     assert!(app.take_errors().is_empty());
 }
+
+#[derive(Clone, Debug, PartialEq)]
+struct Locale(&'static str);
+#[component]
+fn Greeting() -> View {
+    let locale = use_context::<Locale>();
+    view! {<p>{format!("{locale:?}")}</p>}
+}
+#[test]
+fn typed_context_nearest_value_wins_and_is_scoped_to_its_closure() {
+    assert_eq!(use_context::<Locale>(), None);
+    let app = UiApp::new(|| {
+        view! {<view>
+            <Greeting/>
+            {provide_context(Locale("en"), || view! {<view>
+                <Greeting/>
+                {provide_context(Locale("fr"), || view! {<Greeting/>})}
+                // A different type does not shadow Locale.
+                {provide_context(7u8, || view! {<Greeting/>})}
+            </view>})}
+            <Greeting/>
+        </view>}
+    });
+    assert_eq!(
+        text(&app.tree()),
+        r#"NoneSome(Locale("en"))Some(Locale("fr"))Some(Locale("en"))None"#
+    );
+    assert_eq!(use_context::<Locale>(), None);
+}

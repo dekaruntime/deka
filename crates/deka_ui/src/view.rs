@@ -221,18 +221,23 @@ impl View {
         F: FnMut() -> V + 'static,
         V: IntoView<M>,
     {
-        Self(Builder::Dynamic(Box::new(move || value().into_view())))
+        // Later mounts construct with the context provided where this was written.
+        let context = crate::context::capture();
+        Self(Builder::Dynamic(Box::new(move || {
+            crate::context::restore(&context, || value().into_view())
+        })))
     }
     /// Render a keyed collection. Existing keys keep their view, local state,
     /// handlers, effective writes and node identity. Use signal bindings inside
     /// each row to update its contents. Removed keys dispose their registrations.
     pub fn keyed(
         keys: impl FnMut() -> Vec<String> + 'static,
-        row: impl FnMut(String) -> View + 'static,
+        mut row: impl FnMut(String) -> View + 'static,
     ) -> Self {
+        let context = crate::context::capture();
         Self::element("div").child(Self(Builder::Keyed {
             keys: Box::new(keys),
-            row: Box::new(row),
+            row: Box::new(move |key| crate::context::restore(&context, || row(key))),
         }))
     }
     /// A string signal binds both directions; strings and closures bind one direction.

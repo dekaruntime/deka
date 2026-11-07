@@ -3,7 +3,9 @@
 //! Reactive Rust authoring on deka's shared retained tree and renderer.
 extern crate self as deka_ui;
 pub mod components;
+mod context;
 pub mod reactive;
+pub use context::{provide_context, use_context};
 #[cfg(feature = "tour")]
 pub mod tour;
 #[cfg(feature = "web")]
@@ -115,6 +117,7 @@ pub mod prelude {
     #[cfg(all(feature = "desktop", any(target_os = "macos", target_os = "windows")))]
     pub use crate::{Menu, MenuItem};
     pub use crate::{component, view};
+    pub use crate::{provide_context, use_context};
 }
 
 #[cfg(all(feature = "web", target_arch = "wasm32"))]

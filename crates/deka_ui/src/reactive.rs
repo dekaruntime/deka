@@ -448,8 +448,14 @@ struct Core {
 fn observe(kind: Kind, mut run: impl FnMut() + 'static) -> Effect {
     // Reactions retain the window context in which they were registered,
     // even when another window's event triggers this shared app scope.
+    // They also keep the provided values (`provide_context`) of their creation.
     let context = crate::retained::active_context();
-    let run = move || crate::retained::with_active(context.clone(), &mut run);
+    let provided = crate::context::capture();
+    let run = move || {
+        crate::retained::with_active(context.clone(), || {
+            crate::context::restore(&provided, &mut run)
+        })
+    };
     let core = current();
     let slot = if let Some(slot) = core.free_observers.borrow_mut().pop() {
         core.observer_generations.borrow_mut()[slot] += 1;
