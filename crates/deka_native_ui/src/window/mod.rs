@@ -563,12 +563,16 @@ impl<C: Content> Shell<C> {
         if first {
             trace::mark("frame: start");
         }
+        #[cfg(feature = "trace")]
+        let mut traced = trace::Frame::start(self.presented + 1);
         let scale = window.scale_factor();
         let scene = self.content.frame(
             (f64::from(size.width) / scale) as f32,
             (f64::from(size.height) / scale) as f32,
             scale as f32,
         );
+        #[cfg(feature = "trace")]
+        traced.stage("build");
         if first {
             trace::mark("frame: scene built");
         }
@@ -583,6 +587,8 @@ impl<C: Content> Shell<C> {
             }
             other => return Err(format!("no surface texture: {other:?}")),
         };
+        #[cfg(feature = "trace")]
+        traced.stage("acquire");
         if first {
             trace::mark("frame: texture acquired");
         }
@@ -594,11 +600,29 @@ impl<C: Content> Shell<C> {
             surface.config.width,
             surface.config.height,
         )?;
+        #[cfg(feature = "trace")]
+        traced.stage("render");
         if first {
             trace::mark("frame: drawn");
         }
         window.pre_present_notify();
-        gpu.queue.present(texture);
+        {
+            #[cfg(feature = "trace")]
+            let _present = tracing::trace_span!(target: "deka_ui::frame", "present").entered();
+            gpu.queue.present(texture);
+        }
+        #[cfg(feature = "trace")]
+        {
+            traced.stage("present");
+            traced.presented(|| {
+                // The display's refresh interval; 60 Hz when unknown.
+                let millihertz = window
+                    .current_monitor()
+                    .and_then(|monitor| monitor.refresh_rate_millihertz())
+                    .unwrap_or(60_000);
+                std::time::Duration::from_secs_f64(1000. / f64::from(millihertz.max(1)))
+            });
+        }
         self.drawn_scale = Some(scale);
         if first {
             trace::mark("frame: presented");
