@@ -5,8 +5,13 @@ import hashlib
 import sys
 
 def hashes(root):
-    return {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest()
-            for p in root.rglob('*') if p.is_file()}
+    # A missing or empty package is a failed build, never an identical rebuild.
+    assert root.is_dir(), f'{root} is not a package directory'
+    found = {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest()
+             for p in root.rglob('*') if p.is_file()}
+    assert found, f'{root} contains no package files'
+    return found
 a, b = map(Path, sys.argv[1:])
-assert hashes(a) == hashes(b), 'Rust tour rebuild is not byte reproducible'
-print(f'PASS: {len(hashes(a))} package files have identical sha256')
+first = hashes(a)
+assert first == hashes(b), 'Rust tour rebuild is not byte reproducible'
+print(f'PASS: {len(first)} package files have identical sha256')
