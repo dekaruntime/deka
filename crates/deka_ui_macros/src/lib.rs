@@ -689,8 +689,16 @@ fn expand_component(mut function: ItemFn) -> syn::Result<Tokens> {
         quote!(#(#statements)*)
     };
     let props_binding = Ident::new("__deka_props", Span::mixed_site());
-    let replacement: syn::Block =
-        syn::parse2(quote!({let #props_name{#(#patterns),*}=#props_binding; #body}))?;
+    let view_binding = Ident::new("__deka_view", Span::mixed_site());
+    let component_name = name.to_string();
+    // The closure keeps `return` in the authored body local to the body, so
+    // every returned view is named for the retained tree.
+    let replacement: syn::Block = syn::parse2(quote!({
+        let #props_name{#(#patterns),*}=#props_binding;
+        #[allow(clippy::redundant_closure_call, reason = "scopes `return` in the authored component body")]
+        let #view_binding: ::deka_ui::View = (move || -> ::deka_ui::View { #body })();
+        ::deka_ui::View::__component(#component_name, #view_binding)
+    }))?;
     function.sig.inputs = syn::parse_quote!(#props_binding:#props_name);
     *function.block = replacement;
     // Component names intentionally match capitalized Rust markup tags.

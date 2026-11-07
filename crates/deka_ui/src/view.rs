@@ -127,6 +127,7 @@ enum Builder {
     Error(String),
     Ref(Box<View>, NodeRef),
     State(Box<View>, Rc<dyn Any>),
+    Component(&'static str, Box<View>),
 }
 struct Element {
     value_signal: Option<Signal<String>>,
@@ -141,7 +142,9 @@ impl View {
     fn movable(&self) -> bool {
         match &self.0 {
             Builder::Dynamic(_) => true,
-            Builder::Ref(view, _) | Builder::State(view, _) => view.movable(),
+            Builder::Ref(view, _) | Builder::State(view, _) | Builder::Component(_, view) => {
+                view.movable()
+            }
             _ => self.single_root(),
         }
     }
@@ -171,6 +174,12 @@ impl View {
     pub fn with_state<T: 'static>(self, state: ComponentState<T>) -> Self {
         Self(Builder::State(Box::new(self), state.erase()))
     }
+    /// Names the component whose body built this view. `#[component]` emits it;
+    /// the retained tree records the name on the view's mounted roots.
+    #[doc(hidden)]
+    pub fn __component(name: &'static str, view: Self) -> Self {
+        Self(Builder::Component(name, Box::new(view)))
+    }
     fn single_root(&self) -> bool {
         match &self.0 {
             Builder::Element(_) | Builder::Text(_) => true,
@@ -179,7 +188,9 @@ impl View {
             | Builder::HotNode(_, _, view)
             | Builder::HotProps(_, view)
             | Builder::HotPlacement(_, view) => view.single_root(),
-            Builder::Ref(view, _) | Builder::State(view, _) => view.single_root(),
+            Builder::Ref(view, _) | Builder::State(view, _) | Builder::Component(_, view) => {
+                view.single_root()
+            }
             _ => false,
         }
     }
@@ -316,7 +327,10 @@ impl View {
         }
         if !matches!(
             self.0,
-            Builder::Element(_) | Builder::Ref(_, _) | Builder::State(_, _)
+            Builder::Element(_)
+                | Builder::Ref(_, _)
+                | Builder::State(_, _)
+                | Builder::Component(_, _)
         ) {
             if !matches!(self.0, Builder::Error(_)) {
                 self.0 = Builder::Error("attributes/events/children require an element".into());
@@ -325,7 +339,9 @@ impl View {
         }
         match &mut self.0 {
             Builder::Element(element) => Some(element),
-            Builder::Ref(view, _) | Builder::State(view, _) => view.element_mut(),
+            Builder::Ref(view, _) | Builder::State(view, _) | Builder::Component(_, view) => {
+                view.element_mut()
+            }
             _ => None,
         }
     }
@@ -481,6 +497,9 @@ pub(crate) struct Context {
     pub(crate) session_id: u64,
     pub(crate) states: RefCell<BTreeMap<usize, PublishedState>>,
     next_state: Cell<usize>,
+    /// Mounted component roots in mount order (inner components first).
+    pub(crate) components: RefCell<BTreeMap<usize, (Anchor, &'static str)>>,
+    next_component: Cell<usize>,
     listeners: RefCell<BTreeMap<usize, Listener>>,
     next_listener: Cell<usize>,
     text_index: RefCell<Option<TextIndex>>,
@@ -522,6 +541,13 @@ impl Context {
         let token = self.next_state.get();
         self.next_state.set(token + 1);
         self.states.borrow_mut().insert(token, (anchor, state));
+        token
+    }
+    fn name_component(&self, anchor: Anchor, name: &'static str) -> usize {
+        let token = self.next_component.get();
+        self.next_component
+            .set(token.checked_add(1).expect("component identity exhausted"));
+        self.components.borrow_mut().insert(token, (anchor, name));
         token
     }
     fn report(&self, path: &[usize], binding: &str, message: String) {
@@ -618,6 +644,7 @@ struct Registrations {
     hot_mounts: Vec<Rc<crate::hot_reload::Mount>>,
     effects: Vec<Effect>,
     states: Vec<usize>,
+    components: Vec<usize>,
     reactive: Vec<crate::reactive::ReactiveOwner>,
     events: Vec<usize>,
     groups: Vec<Rc<RefCell<Registrations>>>,
@@ -629,6 +656,7 @@ impl Registrations {
         self.hot_mounts.append(&mut other.hot_mounts);
         self.effects.append(&mut other.effects);
         self.states.append(&mut other.states);
+        self.components.append(&mut other.components);
         self.reactive.append(&mut other.reactive);
         self.events.append(&mut other.events);
         self.groups.append(&mut other.groups);
@@ -644,6 +672,9 @@ impl Drop for Registrations {
         if let Some(context) = self.context.upgrade() {
             for token in self.states.drain(..) {
                 context.states.borrow_mut().remove(&token);
+            }
+            for token in self.components.drain(..) {
+                context.components.borrow_mut().remove(&token);
             }
             for token in self.events.drain(..) {
                 context.listeners.borrow_mut().remove(&token);
@@ -682,6 +713,7 @@ impl Prepared {
                 context: Rc::downgrade(context),
                 effects: vec![],
                 states: vec![],
+                components: vec![],
                 reactive: vec![],
                 events: vec![],
                 groups: vec![],
@@ -908,6 +940,17 @@ fn prepare(
                     context,
                 );
             }
+            Builder::Component(name, view) => {
+                return prepare(
+                    View(Builder::Component(
+                        name,
+                        Box::new(View(Builder::HotPlacement(placement, view))),
+                    )),
+                    path,
+                    parent,
+                    context,
+                );
+            }
             _ => return prepare(*view, path, parent, context),
         },
         #[cfg(all(feature = "hot-reload", debug_assertions))]
@@ -954,6 +997,15 @@ fn prepare(
                 next.registrations
                     .states
                     .push(context.publish(anchor.clone(), state.clone()));
+            }
+            return Ok(next);
+        }
+        Builder::Component(name, view) => {
+            let mut next = prepare(*view, path, parent, context)?;
+            for anchor in &next.root_anchors {
+                next.registrations
+                    .components
+                    .push(context.name_component(anchor.clone(), name));
             }
             return Ok(next);
         }

@@ -506,3 +506,127 @@ fn direct_text_binding_reclaims_its_container_but_preserves_outer_edit() {
     assert_eq!(bound.text_content(), "2");
     assert_eq!(root.text_content(), "Outer edit");
 }
+
+mod markup {
+    use deka_ui::prelude::*;
+    #[component]
+    pub fn Counter(count: Signal<i32>) -> View {
+        view! { <div class="p-4"><button id="inc">"Add"</button><p>"Count: {count}"</p></div> }
+    }
+    #[component]
+    pub fn Label(text: String) -> View {
+        view! { <span class="text-sm">"{text}"</span> }
+    }
+    /// Returns another component's root, so that node belongs to both.
+    #[component]
+    pub fn Badge(text: String) -> View {
+        if text.is_empty() {
+            return view! { <span>"(empty)"</span> };
+        }
+        view! { <Label text={text}/> }
+    }
+}
+
+#[test]
+fn display_prints_the_retained_tree_as_markup_and_follows_signal_changes() {
+    use markup::{Badge, Counter};
+    let signals = Rc::new(Cell::new(None));
+    let output = signals.clone();
+    let app = UiApp::new(move || {
+        let count = signal(0);
+        let open = signal(false);
+        let items = signal(vec!["a".to_owned(), "b".to_owned()]);
+        output.set(Some((count, open, items)));
+        view! { <view id="app" class="p-4 gap-2">
+            <Counter count={count}/>
+            {move || open.get().unwrap().then(|| view! {<Badge text="Say \"hi\""/>})}
+            {View::keyed(move || items.get().unwrap(), |key| view! {<p>"{key}"</p>})}
+        </view> }
+    });
+    let (count, open, items) = signals.get().unwrap();
+    let tree = app.tree();
+    assert_eq!(
+        tree.to_string(),
+        r#"<view#app.p-4.gap-2 node=view/0>
+  <div.p-4 node=view/1 component=Counter>
+    <button#inc node=view/2>
+      "Add" node=view/3
+    </button>
+    <p node=view/4>
+      "Count: " node=view/5
+      "0" node=view/6
+    </p>
+  </div>
+  <div node=view/7>
+    <div node=view/8>
+      <p node=view/9>
+        "a" node=view/10
+      </p>
+    </div>
+    <div node=view/11>
+      <p node=view/12>
+        "b" node=view/13
+      </p>
+    </div>
+  </div>
+</view>
+"#
+    );
+
+    count.set(3);
+    open.set(true);
+    items.set(vec!["b".into(), "c".into()]);
+    let printed = app.tree().to_string();
+    assert_eq!(
+        printed,
+        r#"<view#app.p-4.gap-2 node=view/0>
+  <div.p-4 node=view/1 component=Counter>
+    <button#inc node=view/2>
+      "Add" node=view/3
+    </button>
+    <p node=view/4>
+      "Count: " node=view/5
+      "3" node=view/6
+    </p>
+  </div>
+  <span.text-sm node=view/14 component=Badge/Label>
+    "Say \"hi\"" node=view/15
+  </span>
+  <div node=view/7>
+    <div node=view/11>
+      <p node=view/12>
+        "b" node=view/13
+      </p>
+    </div>
+    <div node=view/16>
+      <p node=view/17>
+        "c" node=view/18
+      </p>
+    </div>
+  </div>
+</view>
+"#
+    );
+    // The same print through the tree() accessor and for one subtree; a
+    // text_content write shows inline as the element's effective text.
+    let button = tree.get_element_by_id("inc").unwrap();
+    button.set_text_content("Plus").unwrap();
+    assert_eq!(
+        button.to_string(),
+        "<button#inc node=view/2>\"Plus\"</button>\n"
+    );
+    assert_eq!(
+        button.child_nodes().len(),
+        0,
+        "an effective text write hides authored children"
+    );
+    // Unmounted components lose their names; the detached node still prints.
+    let badge = app.tree().query("span").unwrap().unwrap();
+    open.set(false);
+    assert_eq!(
+        badge.to_string(),
+        "<span.text-sm node=view/14>\n  \"Say \\\"hi\\\"\" node=view/15\n</span>\n"
+    );
+    drop(app);
+    assert_eq!(tree.to_string(), "(tree session dropped)\n");
+}
