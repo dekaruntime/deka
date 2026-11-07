@@ -211,7 +211,7 @@ try {
   assert.equal(await languageSelect.evaluate(e=>e===document.activeElement),true,'focus returns to the trigger')
   assert.equal(await page.getByRole('listbox').count(),0)
   assert(await sceneText('Français'))
-  await page.keyboard.press('j'); assert.equal(await page.getByRole('option',{name:'日本語',exact:true}).evaluate(e=>e===document.activeElement),true)
+  await page.keyboard.press('d'); assert.equal(await page.getByRole('option',{name:'Deutsch',exact:true}).evaluate(e=>e===document.activeElement),true,'type-ahead opens on the match')
   await page.keyboard.press('Escape'); assert.equal(await page.getByRole('listbox').count(),0)
   assert(await sceneText('Français'),'Escape never selects')
   await page.getByRole('button',{name:'Save',exact:true}).press('Enter')
