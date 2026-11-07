@@ -267,7 +267,7 @@ impl BrowserApp {
     pub fn inputs(&self) -> Result<String, String> {
         use deka_native_ui::Application;
         let inputs:Vec<_> = self.app.text_controls().into_iter().map(|control| serde_json::json!({
-            "id":control.id,"value":control.value,"tag":if control.multiline {"textarea"} else {"input"},"placeholder":control.placeholder,"controlled":control.controlled,"color":control.color
+            "id":control.id,"value":control.value,"tag":if control.multiline {"textarea"} else {"input"},"placeholder":control.placeholder,"controlled":control.controlled,"color":control.color,"inset":[control.inset.0,control.inset.1]
         })).collect();
         serde_json::to_string(&inputs).map_err(|e| e.to_string())
     }

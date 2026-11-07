@@ -43,7 +43,8 @@ not only themes: the nearest provided `T` wins. Read context while constructing
 instead.
 
 `Theme::tokens()` exposes semantic
-background, surface, foreground, muted, accent and accent-foreground colours;
+background, surface, foreground, muted, border (field hairlines), accent and
+accent-foreground colours;
 `page_class()` and `surface_class()` apply them to ordinary views. The palette
 matches zega.dev's warm surfaces and green accents.
 
@@ -61,6 +62,9 @@ Button requires a visible `label` and an `on_press` callback: a plain closure
 (`on_press={move || count.set(0)}`) or an `Rc<dyn Fn()>` you already share. Input
 requires a `label` and `Signal<String>` `value`. Both accept optional `id`, a
 `theme` override, and a `Signal<bool>` `disabled`. Input also accepts a placeholder.
+Button takes an optional `variant`: `ButtonVariant::Primary` (the default, accent
+fill) or `ButtonVariant::Secondary` (surface fill and foreground text, like an
+inactive tab) for the less important action, e.g. Cancel next to Save.
 Labels are exposed through the retained accessibility tree. Disabled controls
 are skipped by keyboard focus and platform actions.
 
@@ -75,8 +79,11 @@ the same props plus `rows` (default 4), which sets its height to that many
 24px lines. Enter inserts a line break. It has `textarea` semantics
 (AccessKit `MultilineTextInput`); in the browser it is a native `<textarea>`.
 
-Input, Textarea and Select's trigger draw a 1px ring in the theme's muted
-colour, so they read on a surface (a tab panel, a dialog) as well as on the page.
+Input, Textarea and Select's trigger draw a 1px outline in the theme's `border`
+token, so they read on a surface (a tab panel, a dialog) as well as on the page.
+They share the same inner padding (12px sides, 10px top and bottom), so their
+text lines up. The host editor insets its text by the control's padding: a
+`p-*` class on an `input` or `textarea` moves the text (default 4px).
 
 ## Checkbox and Switch
 
@@ -131,7 +138,8 @@ last option. In the list, Up/Down wrap and skip disabled options, Home/End jump,
 and typing a character moves to the next option whose label starts with it
 (typing on the closed trigger opens on that match). Enter, Space or pointer
 choose an option, close the list and return focus to the trigger; Escape closes
-without choosing. A dot marks the selected option. The trigger has `combobox`
+without choosing. An accent dot marks the selected option; the focus ring marks
+the option keyboard focus is on (no extra fill). The trigger has `combobox`
 semantics with the selected label as its value, expanded state and a `listbox`
 popup; the list has `listbox` and `option` semantics with selected state. Like
 Menu, the list mounts in the layout flow below its trigger.

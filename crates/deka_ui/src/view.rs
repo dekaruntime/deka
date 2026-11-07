@@ -1696,6 +1696,10 @@ impl Application for UiApp {
                     color
                 },
                 multiline: node.tag_name().as_deref() == Some("textarea"),
+                inset: {
+                    let padding = node.0.borrow().style.padding;
+                    (padding.left, padding.top)
+                },
             })
             .collect()
     }

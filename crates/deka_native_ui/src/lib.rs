@@ -42,6 +42,8 @@ pub struct TextControl {
     /// Effective text foreground, including inherited colour.
     pub color: u32,
     pub multiline: bool,
+    /// Text inset from the control's edges (its left and top padding).
+    pub inset: (f32, f32),
 }
 /// Backend-independent semantics from the effective retained tree.
 #[derive(Clone, Debug)]

@@ -1,6 +1,7 @@
 use deka_ui::{
     components::{
-        Button, Checkbox, Input, ListItem, Select, Switch, TabItem, Tabs, Textarea, Theme,
+        Button, ButtonVariant, Checkbox, Input, ListItem, Select, Switch, TabItem, Tabs, Textarea,
+        Theme,
     },
     prelude::*,
 };
@@ -125,7 +126,7 @@ pub fn App(#[prop(default = signal(Theme::Light))] theme: Signal<Theme>) -> View
                 <p class="text-2xl">"Settings"</p>
                 <div class="flex-row items-center gap-3">
                     <p>"{status}"</p>
-                    <Button label="Cancel" on_press={cancel}/>
+                    <Button label="Cancel" variant={ButtonVariant::Secondary} on_press={cancel}/>
                     <Button label="Save" on_press={save}/>
                 </div>
             </div>

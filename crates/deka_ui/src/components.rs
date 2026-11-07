@@ -24,6 +24,8 @@ pub struct ThemeTokens {
     pub surface: &'static str,
     pub foreground: &'static str,
     pub muted: &'static str,
+    /// Hairline for field outlines: between surface and muted.
+    pub border: &'static str,
     pub accent: &'static str,
     pub accent_foreground: &'static str,
 }
@@ -35,6 +37,7 @@ impl Theme {
                 surface: "#fbf8f0",
                 foreground: "#1a1611",
                 muted: "#6a5b4c",
+                border: "#d6cbb8",
                 accent: "#0c8b43",
                 accent_foreground: "#ffffff",
             },
@@ -43,6 +46,7 @@ impl Theme {
                 surface: "#2a2018",
                 foreground: "#f5efe2",
                 muted: "#a8937c",
+                border: "#4d3e30",
                 accent: "#3ccb77",
                 accent_foreground: "#1a1611",
             },
@@ -98,12 +102,22 @@ fn identified(view: View, id: String) -> View {
     }
 }
 
+/// A button's emphasis. Primary (the default) fills with the accent;
+/// Secondary uses the surface and foreground, like an inactive tab.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ButtonVariant {
+    #[default]
+    Primary,
+    Secondary,
+}
+
 /// A labelled action, activated by pointer, Enter/Space, or accessibility.
 #[component]
 pub fn Button(
     label: String,
     on_press: Rc<dyn Fn()>,
     #[prop(default)] id: String,
+    #[prop(default)] variant: ButtonVariant,
     #[prop(default = current_theme())] theme: Signal<Theme>,
     #[prop(default = signal(false))] disabled: Signal<bool>,
 ) -> View {
@@ -114,7 +128,10 @@ pub fn Button(
         .attr("class", move || {
             format!(
                 "px-4 py-2 rounded-lg {} {} {}",
-                theme.get().unwrap_or_default().action_class(true),
+                theme
+                    .get()
+                    .unwrap_or_default()
+                    .action_class(variant == ButtonVariant::Primary),
                 if disabled.get().unwrap_or(true) {
                     "opacity-50"
                 } else {
@@ -173,8 +190,8 @@ pub fn Textarea(
     text_field(
         TextField {
             tag: "textarea",
-            // One 24px line per row, plus the editor's vertical inset.
-            height: rows.clamp(1, 40) * 6 + 2,
+            // One 24px line per row, plus the 10px top and bottom insets.
+            height: rows.clamp(1, 40) * 6 + 5,
             label,
             placeholder,
             id,
@@ -209,7 +226,9 @@ fn text_field(
                 .attr("disabled", move || disabled.get().unwrap_or(true))
                 .attr("class", move || {
                     format!(
-                        "w-full h-{height} rounded-lg {} {}",
+                        // The same inner padding as Select's trigger, so
+                        // field text lines up; the host editor insets by it.
+                        "w-full h-{height} px-3 py-2.5 rounded-lg {} {}",
                         theme.get().unwrap_or_default().surface_class(),
                         dimmed(disabled)
                     )
@@ -221,14 +240,14 @@ fn text_field(
         String::new(),
     )
 }
-/// A 1px ring in the muted colour around a field, so it reads on a surface
-/// as well as on the page (the renderer has no borders).
+/// A 1px hairline in the `border` token around a field, so it reads on a
+/// surface as well as on the page (the renderer has no borders).
 fn outlined(field: View, theme: Signal<Theme>, extra: String) -> View {
     View::element("div")
         .attr("class", move || {
             format!(
                 "w-full p-0.25 rounded-lg bg-[{}] {extra}",
-                theme.get().unwrap_or_default().tokens().muted
+                theme.get().unwrap_or_default().tokens().border
             )
         })
         .child(field)
@@ -937,6 +956,17 @@ fn request_focus(reference: &NodeRef, control: &str) {
         eprintln!("deka {control} focus: {error}");
     }
 }
+/// Where a key pressed on an open Select's option moves focus: Up/Down/Home/End,
+/// else type-ahead.
+fn option_target(
+    options: &[ListItem],
+    enabled: &[usize],
+    index: usize,
+    key: &str,
+) -> Option<usize> {
+    roving(enabled, index, key, "ArrowUp", "ArrowDown")
+        .or_else(|| type_ahead(options, enabled, Some(index), key))
+}
 /// Type-ahead: the next enabled option after `from` whose label starts with
 /// the typed character, wrapping. `None` for keys that are not one character.
 fn type_ahead(
@@ -1051,84 +1081,74 @@ pub fn Select(
         let close = close.clone();
         move || {
             open.get().unwrap_or(false).then(|| {
-                let rows =
-                    options
-                        .iter()
-                        .enumerate()
-                        .map(|(index, item)| {
-                            let key = item.key.clone();
-                            let marked = key.clone();
-                            let click = choose.clone();
-                            let pick = choose.clone();
-                            let dismiss = close.clone();
-                            let move_to = focus_option.clone();
-                            let enabled = enabled.clone();
-                            let options = options.clone();
-                            View::element("button")
-                                .attr("role", "option")
-                                .attr("aria-label", item.label.clone())
-                                .attr("aria-selected", move || {
-                                    selected.get().unwrap_or_default().as_deref() == Some(&key)
-                                })
-                                .attr("disabled", item.disabled)
-                                .attr("tabIndex", move || {
-                                    if active.get().unwrap_or_default() == index {
-                                        0
-                                    } else {
-                                        -1
-                                    }
-                                })
-                                .attr("class", move || {
-                                    format!(
-                                        "w-full px-3 py-2 gap-2 items-center rounded-lg {}",
-                                        theme.get().unwrap_or_default().action_class(
-                                            active.get().unwrap_or_default() == index
-                                        )
-                                    )
-                                })
-                                .node_ref(refs[index].clone())
-                                .on_click(move |_| click(index))
-                                .on(EventKind::KeyDown, move |event| {
-                                    let Event::KeyDown(key) = event else { return };
-                                    match key.as_str() {
-                                        "Escape" => dismiss(),
-                                        "Enter" | " " => {
-                                            if enabled.contains(&index) {
-                                                pick(index);
-                                            }
-                                        }
-                                        _ => {
-                                            if let Some(next) = roving(
-                                                &enabled,
-                                                index,
-                                                &key,
-                                                "ArrowUp",
-                                                "ArrowDown",
-                                            )
-                                            .or_else(|| {
-                                                type_ahead(&options, &enabled, Some(index), &key)
-                                            }) {
-                                                move_to(next);
-                                            }
+                let rows = options
+                    .iter()
+                    .enumerate()
+                    .map(|(index, item)| {
+                        let key = item.key.clone();
+                        let marked = key.clone();
+                        let click = choose.clone();
+                        let pick = choose.clone();
+                        let dismiss = close.clone();
+                        let move_to = focus_option.clone();
+                        let enabled = enabled.clone();
+                        let options = options.clone();
+                        View::element("button")
+                            .attr("role", "option")
+                            .attr("aria-label", item.label.clone())
+                            .attr("aria-selected", move || {
+                                selected.get().unwrap_or_default().as_deref() == Some(&key)
+                            })
+                            .attr("disabled", item.disabled)
+                            .attr("tabIndex", move || {
+                                if active.get().unwrap_or_default() == index {
+                                    0
+                                } else {
+                                    -1
+                                }
+                            })
+                            // One treatment per state: the host's focus
+                            // ring marks the active option, the dot the
+                            // chosen one. No accent fill on top of the ring.
+                            .attr("class", move || {
+                                format!(
+                                    "w-full px-3 py-2 gap-2 items-center rounded-lg {}",
+                                    theme.get().unwrap_or_default().surface_class()
+                                )
+                            })
+                            .node_ref(refs[index].clone())
+                            .on_click(move |_| click(index))
+                            .on(EventKind::KeyDown, move |event| {
+                                let Event::KeyDown(key) = event else { return };
+                                match key.as_str() {
+                                    "Escape" => dismiss(),
+                                    "Enter" | " " => {
+                                        if enabled.contains(&index) {
+                                            pick(index);
                                         }
                                     }
-                                })
-                                // A dot marks the chosen option, in the row's contrast colour.
-                                .child(View::element("div").attr("class", move || {
-                                    let t = theme.get().unwrap_or_default().tokens();
-                                    let active = active.get().unwrap_or_default() == index;
-                                    let chosen = selected.get().unwrap_or_default().as_deref()
-                                        == Some(&marked);
-                                    let color = match (chosen, active) {
-                                        (true, true) => t.accent_foreground,
-                                        (true, false) | (false, true) => t.accent,
-                                        (false, false) => t.surface,
-                                    };
-                                    format!("w-2 h-2 rounded shrink-0 bg-[{color}]")
-                                }))
-                                .child(item.label.clone())
-                        })
-                        .collect::<Vec<_>>();
+                                    _ => {
+                                        if let Some(next) =
+                                            option_target(&options, &enabled, index, &key)
+                                        {
+                                            move_to(next);
+                                        }
+                                    }
+                                }
+                            })
+                            // An accent dot marks the chosen option.
+                            .child(View::element("div").attr("class", move || {
+                                let t = theme.get().unwrap_or_default().tokens();
+                                let chosen =
+                                    selected.get().unwrap_or_default().as_deref() == Some(&marked);
+                                format!(
+                                    "w-2 h-2 rounded shrink-0 bg-[{}]",
+                                    if chosen { t.accent } else { t.surface }
+                                )
+                            }))
+                            .child(item.label.clone())
+                    })
+                    .collect::<Vec<_>>();
                 outlined(
                     View::element("div")
                         .attr("id", list_id.clone())

@@ -561,6 +561,27 @@ fn native_settings_switch_checkbox_select_textarea_keys_and_accessibility() {
     let mut session = DesktopSession::new(deka_ui::tour::app("component-settings-light").unwrap());
     session.frame(560., 480., 1.);
     let mut tree = Accessible::default();
+    // Field text starts at the field's padding (12px, 10px), as Select's does.
+    let scene = session.frame(560., 480., 1.).clone();
+    for control in session.app().text_controls() {
+        let field = scene
+            .nodes
+            .iter()
+            .find(|n| n.id == control.id)
+            .unwrap()
+            .rect;
+        let glyphs: Vec<_> = scene
+            .paint
+            .iter()
+            .filter(|p| p.image.is_some() && field.contains(p.rect.x, p.rect.y))
+            .map(|p| p.rect)
+            .collect();
+        assert!(!glyphs.is_empty());
+        let left = glyphs.iter().map(|r| r.x).fold(f32::MAX, f32::min);
+        let top = glyphs.iter().map(|r| r.y).fold(f32::MAX, f32::min);
+        assert!(left >= field.x + 11., "text inset {}", left - field.x);
+        assert!(top >= field.y + 9., "text inset {}", top - field.y);
+    }
     // Account: the bio is a multiline host editor.
     click(&mut session, "Bio");
     session.keyboard(command("a"));

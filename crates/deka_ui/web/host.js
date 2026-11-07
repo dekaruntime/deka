@@ -201,6 +201,7 @@ export function mount(app, canvas, inspect = false) {
       const value = control.value ?? ""
       input.placeholder = control.placeholder ?? ""
       input.style.color = `#${control.color.toString(16).padStart(6,"0")}`
+      input.style.padding = `${control.inset[1]}px ${control.inset[0]}px`
       if (!input.dekaComposing && (control.controlled || input.dekaObservedValue !== value) && input.value !== value) {
         const selection = [input.selectionStart, input.selectionEnd]
         input.value = value

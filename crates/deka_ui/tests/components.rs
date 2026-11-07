@@ -75,6 +75,42 @@ fn button_pointer_keyboard_focus_signal_and_disabled_ingress() {
 }
 
 #[test]
+fn button_secondary_variant_uses_surface_and_primary_stays_the_default() {
+    let mut state = None;
+    let app = UiApp::new(|| {
+        let theme = signal(Theme::Light);
+        let presses = signal(0);
+        state = Some((theme, presses));
+        provide_context(theme, || {
+            view! {<view class="p-4 gap-3">
+                <Button label="Save" on_press={||{}}/>
+                <Button label="Cancel" variant={ButtonVariant::Secondary} on_press={move || presses.update(|n| *n += 1).unwrap()}/>
+            </view>}
+        })
+    });
+    let (theme, presses) = state.unwrap();
+    for current in [Theme::Light, Theme::Dark] {
+        theme.set(current);
+        let t = current.tokens();
+        let primary = class_of(&app, Some("Save"));
+        let secondary = class_of(&app, Some("Cancel"));
+        assert!(primary.contains(&format!("bg-[{}] text-[{}]", t.accent, t.accent_foreground)));
+        // Styled like an inactive tab: surface fill, foreground text.
+        assert!(
+            secondary.contains(&format!("bg-[{}] text-[{}]", t.surface, t.foreground)),
+            "{secondary}"
+        );
+        assert!(!secondary.contains(t.accent));
+    }
+    // Same behaviour as Primary.
+    let mut browser = BrowserApp::new(app);
+    frame(&mut browser);
+    click(&mut browser, "Cancel");
+    assert!(browser.key("Enter", false));
+    assert_eq!(presses.get().unwrap(), 2);
+}
+
+#[test]
 fn input_pointer_two_way_signal_programmatic_updates_and_focus_order() {
     let mut value = None;
     let app = UiApp::new(|| {
@@ -987,11 +1023,13 @@ fn textarea_multiline_two_way_signal_rows_semantics_and_focus_order() {
     assert!(controls[0].multiline, "the host editor runs multiline");
     assert_eq!(controls[0].value, "Line one");
     assert_eq!(controls[0].placeholder, "About you");
+    // The editor text inset is the field's padding, the same as Select's trigger.
+    assert_eq!(controls[0].inset, (12., 10.));
     let mut browser = BrowserApp::new(app);
     let editor = id(&browser, "Bio");
     assert_eq!(node(&browser, "Bio")["role"], "textarea");
-    // Three 24px rows plus the 8px editor inset.
-    assert_eq!(rect(&mut browser, "Bio")["height"], 80.);
+    // Three 24px rows plus the 10px top and bottom insets.
+    assert_eq!(rect(&mut browser, "Bio")["height"], 92.);
     assert!(browser.key("Tab", false));
     assert_eq!(browser.focus(), Some(editor.clone()));
     assert!(browser.input(&editor, "Line one\nLine two"));
