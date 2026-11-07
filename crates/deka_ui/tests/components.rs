@@ -48,7 +48,7 @@ fn button_pointer_keyboard_focus_signal_and_disabled_ingress() {
         let disabled = signal(false);
         state = Some((count, disabled));
         view! {<view class="p-4 gap-3">
-            <Button id="action" label="Add" disabled={disabled} on_press={Rc::new(move || {count.update(|n| *n += 1).unwrap();})}/>
+            <Button id="action" label="Add" disabled={disabled} on_press={move || {count.update(|n| *n += 1).unwrap();}}/>
             <Input label="Name" value={signal(String::new())}/>
             <p>"Count: {count}"</p>
         </view>}
@@ -82,7 +82,7 @@ fn input_pointer_two_way_signal_programmatic_updates_and_focus_order() {
         value = Some(text);
         view! {<view class="p-4 gap-3">
             <Input id="editor" label="Name" value={text}/>
-            <Button label="Clear" on_press={Rc::new(move ||text.set(String::new()))}/>
+            <Button label="Clear" on_press={move ||text.set(String::new())}/>
             <p>"Hello {text}"</p>
         </view>}
     });
@@ -345,13 +345,13 @@ fn live_theme_signal_changes_all_components_without_replacing_controls() {
         let current = signal(Theme::Light);
         theme = Some(current);
         view! {<view>
-            <Button label="Action" theme={current} on_press={Rc::new(||{})}/>
+            <Button label="Action" theme={current} on_press={||{}}/>
             <Input label="Name" theme={current} value={signal(String::new())}/>
             <List label="Projects" theme={current} selected={signal(None)} items={signal(vec![ListItem::new("a","Alpha")])}/>
             <Tabs id="tabs" label="Workspace" theme={current} selected={signal("a".into())} items={vec![TabItem::new("a","Overview",||View::text("Panel"))]}/>
             <Badge label={signal("Ready".into())} theme={current}/>
             <Toast message={signal("Saved".into())} open={signal(true)} theme={current}/>
-            <Dialog id="dialog" label="Profile" open={signal(true)} theme={current} content={Rc::new(|| View::text("Content"))}/>
+            <Dialog id="dialog" label="Profile" open={signal(true)} theme={current} content={|| View::text("Content")}/>
             <Menu id="menu" label="Actions" items={vec![MenuAction::new("edit", "Edit", ||{})]} theme={current}/>
         </view>}
     });
@@ -371,7 +371,7 @@ fn enter_exit_and_repeat_press_present_motion_and_reduced_motion_snaps() {
         let shown = signal(true);
         visible = Some(shown);
         view! {<view>
-            <Button label="Press" on_press={Rc::new(||{})}/>
+            <Button label="Press" on_press={||{}}/>
             {move || shown.get().unwrap().then(|| View::element("view").attr("class",format!("{} {}",MotionPreset::Enter.classes(),MotionPreset::Exit.classes())).child("Presence"))}
         </view>}
     });
@@ -430,7 +430,7 @@ fn badge_live_status_click_keyboard_signal_and_focus_skipping() {
         state = Some(status);
         view! {<view class="p-4 gap-3">
             <Badge label={status}/>
-            <Button label="Update status" on_press={Rc::new(move || status.set("Published".into()))}/>
+            <Button label="Update status" on_press={move || status.set("Published".into())}/>
             <Input label="Next field" value={signal(String::new())}/>
         </view>}
     });
@@ -462,7 +462,7 @@ fn toast_dismissal_pointer_keyboard_signal_focus_and_remount() {
         let message = signal("Saved".to_owned());
         state = Some((open, message));
         view! {<view class="p-4 gap-3">
-            <Button label="Show notification" on_press={Rc::new(move || open.set(true))}/>
+            <Button label="Show notification" on_press={move || open.set(true)}/>
             <Toast message={message} open={open}/>
             <Input label="Next field" value={signal(String::new())}/>
         </view>}
@@ -497,13 +497,13 @@ fn dialog_fixture() -> (BrowserApp, Signal<bool>, Signal<String>, Signal<i32>) {
         let outside = signal(0);
         state = Some((open, text, outside));
         view! {<view class="p-4 gap-3">
-            <Button label="Open dialog" on_press={Rc::new(move || open.set(true))}/>
+            <Button label="Open dialog" on_press={move || open.set(true)}/>
             <Input label="Outside field" value={signal(String::new())}/>
-            <Button label="Outside action" on_press={Rc::new(move || {outside.update(|n| *n += 1).unwrap();})}/>
-            <Dialog id="dialog" label="Edit profile" open={open} content={Rc::new(move || view! {<view>
+            <Button label="Outside action" on_press={move || {outside.update(|n| *n += 1).unwrap();}}/>
+            <Dialog id="dialog" label="Edit profile" open={open} content={move || view! {<view>
                 <Input label="Profile name" value={text}/>
-                <Button label="Disabled action" disabled={signal(true)} on_press={Rc::new(||{})}/>
-            </view>})}/>
+                <Button label="Disabled action" disabled={signal(true)} on_press={||{}}/>
+            </view>}}/>
         </view>}
     });
     let (open, text, outside) = state.unwrap();
@@ -582,8 +582,8 @@ fn dialog_programmatic_open_close_fallback_and_removed_opener() {
         let show_opener = signal(true);
         state = Some((open, show_opener));
         view! {<view>
-            {move || show_opener.get().unwrap().then(|| view! {<Button label="Open" on_press={Rc::new(move || open.set(true))}/>})}
-            <Dialog id="empty" label="Empty dialog" open={open} content={Rc::new(|| View::text("Information"))}/>
+            {move || show_opener.get().unwrap().then(|| view! {<Button label="Open" on_press={move || open.set(true)}/>})}
+            <Dialog id="empty" label="Empty dialog" open={open} content={|| View::text("Information")}/>
         </view>}
     });
     let mut browser = BrowserApp::new(app);
@@ -670,11 +670,11 @@ fn nested_dialog_close_restores_parent_then_original_opener() {
         let child = signal(false);
         state = Some((parent, child));
         view! {<view class="p-4 gap-3">
-            <Button label="Open parent" on_press={Rc::new(move || parent.set(true))}/>
-            <Dialog id="parent" label="Parent" open={parent} content={Rc::new(move || view! {<view>
-                <Button label="Open child" on_press={Rc::new(move || child.set(true))}/>
-                <Dialog id="child" label="Child" open={child} content={Rc::new(|| view! {<Input label="Child input" value={signal(String::new())}/>})}/>
-            </view>})}/>
+            <Button label="Open parent" on_press={move || parent.set(true)}/>
+            <Dialog id="parent" label="Parent" open={parent} content={move || view! {<view>
+                <Button label="Open child" on_press={move || child.set(true)}/>
+                <Dialog id="child" label="Child" open={child} content={|| view! {<Input label="Child input" value={signal(String::new())}/>}}/>
+            </view>}}/>
         </view>}
     });
     let mut browser = BrowserApp::new(app);
@@ -731,7 +731,7 @@ fn modal_ignores_explicit_background_focus_request_and_enters_content() {
         view! {<view>
             <input aria-label="Outside" node_ref={outside.clone()}/>
             <button onClick={move |_| { outside.focus().unwrap(); open.set(true); }}>"Open"</button>
-            <Dialog id="modal" label="Profile" open={open} content={Rc::new(|| view! {<Input label="Inside" value={signal(String::new())}/>})}/>
+            <Dialog id="modal" label="Profile" open={open} content={|| view! {<Input label="Inside" value={signal(String::new())}/>}}/>
         </view>}
     });
     let mut browser = BrowserApp::new(app);

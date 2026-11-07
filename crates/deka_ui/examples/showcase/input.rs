@@ -2,7 +2,6 @@ use deka_ui::{
     components::{Button, Input, Theme},
     prelude::*,
 };
-use std::rc::Rc;
 
 #[component]
 pub fn App(#[prop(default = signal(Theme::Light))] theme: Signal<Theme>) -> View {
@@ -12,7 +11,7 @@ pub fn App(#[prop(default = signal(Theme::Light))] theme: Signal<Theme>) -> View
         <p>"Name"</p>
         <Input id="name" label="Name" placeholder="Your name" value={name} theme={theme}/>
         <p>"Hello {name}"</p>
-        <Button label="Clear" theme={theme} on_press={Rc::new(move || name.set(String::new()))}/>
+        <Button label="Clear" theme={theme} on_press={move || name.set(String::new())}/>
     </view> }
 }
 #[cfg(all(not(test), feature = "desktop", not(target_arch = "wasm32")))]

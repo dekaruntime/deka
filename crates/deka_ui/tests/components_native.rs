@@ -166,7 +166,7 @@ fn native_input_selection_copy_cut_paste_single_line_and_signal_updates() {
         value = Some(text);
         view! {<view class="p-4 gap-3">
             <Input id="editor" label="Name" value={text}/>
-            <Button label="Clear" on_press={Rc::new(move ||text.set(String::new()))}/>
+            <Button label="Clear" on_press={move ||text.set(String::new())}/>
             <p>"Hello {text}"</p>
         </view>}
     });

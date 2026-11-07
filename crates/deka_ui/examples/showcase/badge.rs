@@ -2,7 +2,6 @@ use deka_ui::{
     components::{Badge, Button, Theme},
     prelude::*,
 };
-use std::rc::Rc;
 
 #[component]
 pub fn App(#[prop(default = signal(Theme::Light))] theme: Signal<Theme>) -> View {
@@ -11,7 +10,7 @@ pub fn App(#[prop(default = signal(Theme::Light))] theme: Signal<Theme>) -> View
         <p class="text-2xl">"Badge"</p>
         <p>"Live status without an extra focus stop."</p>
         <Badge id="status" label={status} theme={theme}/>
-        <Button label="Update status" theme={theme} on_press={Rc::new(move || status.set("Published".into()))}/>
+        <Button label="Update status" theme={theme} on_press={move || status.set("Published".into())}/>
     </view>}
 }
 #[cfg(all(not(test), feature = "desktop", not(target_arch = "wasm32")))]

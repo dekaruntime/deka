@@ -56,6 +56,10 @@ props must be supplied; missing props fail to compile on the component tag.
 that expression when the prop is omitted. `Children` is an optional, single-use
 closure returning a View. An absent child list produces an empty fragment.
 Components with only defaulted props can be passed directly to `launch`.
+A prop declared as `Rc<dyn Fn(..) -> R>` is a callback: its setter takes a plain
+closure (`on_press={move || count.set(0)}`) or an existing `Rc`, and the component
+receives the shared `Rc` either way. A closure parameter's type comes from its
+body; write it (`move |index: usize| …`) when the body does not determine it.
 Component functions currently require owned, named, non-generic parameters and
 a `View` return type.
 

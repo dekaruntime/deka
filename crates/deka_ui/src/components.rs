@@ -451,7 +451,7 @@ pub fn Toast(
             .attr("aria-label", move || message.get().unwrap_or_default())
             .attr("class", move || format!("p-4 gap-3 rounded-lg {} {} {}", theme.get().unwrap_or_default().surface_class(), MotionPreset::Enter.classes(), MotionPreset::Exit.classes()))
             .child(View::live_text(move || message.get().unwrap_or_default()))
-            .child(crate::view! {<Button label="Dismiss notification" theme={theme} on_press={Rc::new(move || open.set(false))}/>}), id.clone())
+            .child(crate::view! {<Button label="Dismiss notification" theme={theme} on_press={move || open.set(false)}/>}), id.clone())
     })
     })
 }
@@ -486,7 +486,7 @@ pub fn Dialog(
             })
             .child(View::element("p").attr("class", "text-xl").child(label.clone()))
             .child(content())
-            .child(crate::view! {<Button label="Close dialog" theme={theme} on_press={Rc::new(move || open.set(false))}/>})
+            .child(crate::view! {<Button label="Close dialog" theme={theme} on_press={move || open.set(false)}/>})
     })
     })
 }
