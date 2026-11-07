@@ -23,12 +23,15 @@ pub fn App(#[prop(default = signal(Theme::Light))] theme: Signal<Theme>) -> View
             || view! { <p>"Make this workspace your own."</p> },
         ),
     ];
-    view! { <view class={move || format!("w-full h-full p-6 gap-4 {}", theme.get().unwrap_or_default().page_class())}>
-        <p class="text-2xl">"Tabs"</p>
-        <p>"Use Left, Right, Home or End to choose a tab."</p>
-        <Tabs id="workspace" label="Workspace" items={tabs} selected={selected} theme={theme}/>
-        <p>"Selected: {selected}"</p>
-    </view> }
+    // Provided once: every component below follows this theme.
+    provide_context(theme, || {
+        view! { <view class={move || format!("w-full h-full p-6 gap-4 {}", theme.get().unwrap_or_default().page_class())}>
+            <p class="text-2xl">"Tabs"</p>
+            <p>"Use Left, Right, Home or End to choose a tab."</p>
+            <Tabs id="workspace" label="Workspace" items={tabs} selected={selected}/>
+            <p>"Selected: {selected}"</p>
+        </view> }
+    })
 }
 #[cfg(all(not(test), feature = "desktop", not(target_arch = "wasm32")))]
 #[allow(dead_code)] // The tour also imports this source as a module.

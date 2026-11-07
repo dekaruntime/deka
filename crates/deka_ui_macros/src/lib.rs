@@ -488,6 +488,27 @@ pub fn component(attributes: TokenStream, item: TokenStream) -> TokenStream {
         .unwrap_or_else(syn::Error::into_compile_error)
         .into()
 }
+/// `Rc<dyn Fn(..) -> R>` props are callbacks: returns the `dyn Fn` signature.
+fn callback_signature(ty: &Type) -> Option<&Type> {
+    let Type::Path(path) = ty else { return None };
+    let last = path.path.segments.last()?;
+    let syn::PathArguments::AngleBracketed(arguments) = &last.arguments else {
+        return None;
+    };
+    let [syn::GenericArgument::Type(signature)] = arguments.args.iter().collect::<Vec<_>>()[..]
+    else {
+        return None;
+    };
+    let Type::TraitObject(object) = signature else {
+        return None;
+    };
+    (path.qself.is_none()
+        && last.ident == "Rc"
+        && object.bounds.iter().any(|bound| {
+            matches!(bound, syn::TypeParamBound::Trait(t) if t.path.segments.last().is_some_and(|s| s.ident == "Fn"))
+        }))
+    .then_some(signature)
+}
 struct Prop {
     name: Ident,
     pattern: Pat,
@@ -662,7 +683,13 @@ fn expand_component(mut function: ItemFn) -> syn::Result<Tokens> {
                 quote!(#name:self.#name)
             }
         });
-        methods.push(quote_spanned!(field.span()=> #[allow(dead_code, reason = "generated setters support optional markup and direct props construction")] pub fn #field(self,value:#ty)->#returned {#builder{#(#fields),*}}));
+        methods.push(if let Some(signature) = callback_signature(ty) {
+            // Callback props take a plain closure or an existing shared Rc.
+            let marker = Ident::new("__DekaCallbackMarker", Span::mixed_site());
+            quote_spanned!(field.span()=> #[allow(dead_code, reason = "generated setters support optional markup and direct props construction")] pub fn #field<#marker>(self,value:impl ::deka_ui::IntoCallback<#signature,#marker>)->#returned {let value:#ty=::deka_ui::IntoCallback::into_callback(value);#builder{#(#fields),*}})
+        } else {
+            quote_spanned!(field.span()=> #[allow(dead_code, reason = "generated setters support optional markup and direct props construction")] pub fn #field(self,value:#ty)->#returned {#builder{#(#fields),*}})
+        });
     }
     let names = props.iter().map(|p| &p.name);
     let types = props.iter().map(|p| &p.ty);

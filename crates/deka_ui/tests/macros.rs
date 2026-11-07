@@ -153,3 +153,91 @@ fn static_expression_and_live_classes_style_the_same_retained_attribute() {
     assert_eq!(app.tree().children[2].style.opacity, 1.);
     assert!(app.take_errors().is_empty());
 }
+
+/// Callback props of every supported shape: a required action, a defaulted
+/// view factory, and a callback taking an argument.
+#[component]
+fn Actions(
+    on_press: std::rc::Rc<dyn Fn()>,
+    #[prop(default = std::rc::Rc::new(|| View::text("default")))] render: std::rc::Rc<
+        dyn Fn() -> View,
+    >,
+    #[prop(default = std::rc::Rc::new(|_| {}))] on_pick: std::rc::Rc<dyn Fn(usize)>,
+) -> View {
+    view! {<view>
+        <button onClick={move |_| on_press()}>"Press"</button>
+        <button onClick={move |_| on_pick(7)}>"Pick"</button>
+        {render()}
+    </view>}
+}
+
+#[test]
+fn callback_props_take_plain_closures_signal_mutation_and_existing_rcs() {
+    let mut state = None;
+    let app = UiApp::new(|| {
+        let presses = signal(0);
+        let picked = signal(0usize);
+        state = Some((presses, picked));
+        // Plain closures, one mutating captured state through a signal.
+        view! {<view>
+            <Actions on_press={move || presses.update(|n| *n += 1).unwrap()}
+                render={|| View::text("closure")}
+                on_pick={move |index| picked.set(index)}/>
+        </view>}
+    });
+    let (presses, picked) = state.unwrap();
+    assert_eq!(text(&app.tree()), "PressPickclosure");
+    assert!(app.dispatch(0));
+    assert!(app.dispatch(0));
+    assert_eq!(presses.get().unwrap(), 2);
+    assert!(app.dispatch(1));
+    assert_eq!(picked.get().unwrap(), 7);
+
+    // An already shared Rc keeps compiling, in markup and through the builder.
+    let mut shared_presses = None;
+    let app = UiApp::new(|| {
+        let presses = signal(0);
+        shared_presses = Some(presses);
+        let shared: std::rc::Rc<dyn Fn()> =
+            std::rc::Rc::new(move || presses.update(|n| *n += 1).unwrap());
+        view! {<view>
+            <Actions on_press={shared.clone()}/>
+            {Actions(ActionsProps::builder().on_press(shared).build())}
+        </view>}
+    });
+    let shared_presses = shared_presses.unwrap();
+    assert_eq!(text(&app.tree()), "PressPickdefaultPressPickdefault");
+    assert!(app.dispatch(0));
+    assert!(app.dispatch(2));
+    assert_eq!(shared_presses.get().unwrap(), 2);
+    assert!(app.take_errors().is_empty());
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Locale(&'static str);
+#[component]
+fn Greeting() -> View {
+    let locale = use_context::<Locale>();
+    view! {<p>{format!("{locale:?}")}</p>}
+}
+#[test]
+fn typed_context_nearest_value_wins_and_is_scoped_to_its_closure() {
+    assert_eq!(use_context::<Locale>(), None);
+    let app = UiApp::new(|| {
+        view! {<view>
+            <Greeting/>
+            {provide_context(Locale("en"), || view! {<view>
+                <Greeting/>
+                {provide_context(Locale("fr"), || view! {<Greeting/>})}
+                // A different type does not shadow Locale.
+                {provide_context(7u8, || view! {<Greeting/>})}
+            </view>})}
+            <Greeting/>
+        </view>}
+    });
+    assert_eq!(
+        text(&app.tree()),
+        r#"NoneSome(Locale("en"))Some(Locale("fr"))Some(Locale("en"))None"#
+    );
+    assert_eq!(use_context::<Locale>(), None);
+}
