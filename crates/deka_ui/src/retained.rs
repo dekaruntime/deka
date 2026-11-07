@@ -4,7 +4,7 @@ use deka_native_ir::{CLASS_ATTRIBUTE, Node, selectors::Selector, tree::NodeHandl
 use std::{
     any::Any,
     cell::{Cell, RefCell},
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap},
     fmt,
     ops::Deref,
     rc::{Rc, Weak},
@@ -166,6 +166,88 @@ impl fmt::Debug for ViewTree {
         self.snapshot.fmt(f)
     }
 }
+/// The live tree as indented markup; see [`ViewNode`]'s `Display` for the format.
+impl fmt::Display for ViewTree {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Some(context) = self.context.upgrade() else {
+            return f.write_str("(tree session dropped)\n");
+        };
+        let root = context.tree.borrow().root.clone();
+        match root {
+            Some(root) => Markup::new(Some(&context)).write(f, &root, 0),
+            None => Ok(()),
+        }
+    }
+}
+
+/// Prints the retained tree as markup, one node per line, two spaces per level.
+/// It reads the store directly, so it shows current effective values.
+struct Markup {
+    /// Component names per mounted root, outermost first.
+    components: HashMap<*const (), Vec<&'static str>>,
+}
+impl Markup {
+    fn key(node: &NodeHandle) -> *const () {
+        Rc::as_ptr(&node.0).cast()
+    }
+    fn new(context: Option<&Context>) -> Self {
+        let mut components = HashMap::<_, Vec<_>>::new();
+        if let Some(context) = context {
+            // Mount order puts an inner component before the outer one that
+            // returned it; reverse so the print reads outside in.
+            for (anchor, name) in context.components.borrow().values().rev() {
+                if let Some(node) = anchor.borrow().as_ref() {
+                    components.entry(Self::key(node)).or_default().push(*name);
+                }
+            }
+        }
+        Self { components }
+    }
+    fn write(&self, f: &mut fmt::Formatter<'_>, node: &NodeHandle, depth: usize) -> fmt::Result {
+        let indent = depth * 2;
+        write!(f, "{:indent$}", "")?;
+        let Some(tag) = node.tag_name() else {
+            write!(f, "{:?}", node.text_content())?;
+            self.identity(f, node)?;
+            return writeln!(f);
+        };
+        write!(f, "<{tag}")?;
+        if let Some(id) = node.attribute("id") {
+            write!(f, "#{id}")?;
+        }
+        for class in node
+            .attribute(CLASS_ATTRIBUTE)
+            .unwrap_or_default()
+            .split_whitespace()
+        {
+            write!(f, ".{class}")?;
+        }
+        self.identity(f, node)?;
+        f.write_str(">")?;
+        let children = node.all_children();
+        if children.is_empty() {
+            // A childless element shows its effective text (a text_content
+            // write) inline; an empty element closes on the same line.
+            let text = node.text_content();
+            if !text.is_empty() {
+                write!(f, "{text:?}")?;
+            }
+            return writeln!(f, "</{tag}>");
+        }
+        writeln!(f)?;
+        for child in &children {
+            self.write(f, child, depth + 1)?;
+        }
+        writeln!(f, "{:indent$}</{tag}>", "")
+    }
+    fn identity(&self, f: &mut fmt::Formatter<'_>, node: &NodeHandle) -> fmt::Result {
+        write!(f, " node={}", node.renderer_id())?;
+        if let Some(names) = self.components.get(&Self::key(node)) {
+            write!(f, " component={}", names.join("/"))?;
+        }
+        Ok(())
+    }
+}
 
 /// An opaque live node, including text nodes. It owns its allocation even after
 /// detachment or app teardown; it never keeps the app or reactive scope alive.
@@ -245,9 +327,37 @@ impl fmt::Debug for ViewNode {
             .finish()
     }
 }
+/// This node and its subtree as indented markup, two spaces per level:
+///
+/// ```text
+/// <div#app.flex.gap-2 node=view/0 component=App>
+///   <p node=view/1>
+///     "Count: 0" node=view/2
+///   </p>
+///   <ul node=view/3></ul>
+/// </div>
+/// ```
+///
+/// An element prints its tag, `#id` and `.class` tokens; a text node prints its
+/// quoted, escaped text. Every node then prints its node id (the id
+/// `UiApp::dispatch_to` takes) and the `#[component]` functions whose root it
+/// is, outermost first and joined by `/`. Values are the current effective
+/// ones. A detached node still prints, without the names of unmounted
+/// components.
+impl fmt::Display for ViewNode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let context = self.context.upgrade();
+        Markup::new(context.as_deref()).write(f, &self.node, 0)
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ViewElement(ViewNode);
+impl fmt::Display for ViewElement {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
 impl Deref for ViewElement {
     type Target = ViewNode;
     fn deref(&self) -> &Self::Target {
