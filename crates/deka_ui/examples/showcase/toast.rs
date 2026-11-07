@@ -2,7 +2,6 @@ use deka_ui::{
     components::{Button, Theme, Toast},
     prelude::*,
 };
-use std::rc::Rc;
 
 #[component]
 pub fn App(#[prop(default = signal(Theme::Light))] theme: Signal<Theme>) -> View {
@@ -11,7 +10,7 @@ pub fn App(#[prop(default = signal(Theme::Light))] theme: Signal<Theme>) -> View
     view! {<view class={move || format!("w-full h-full p-6 gap-4 {}", theme.get().unwrap_or_default().page_class())}>
         <p class="text-2xl">"Toast"</p>
         <p>"A notification with an explicit lifetime."</p>
-        <Button label="Show notification" theme={theme} on_press={Rc::new(move || open.set(true))}/>
+        <Button label="Show notification" theme={theme} on_press={move || open.set(true)}/>
         <Toast id="notification" message={message} open={open} theme={theme}/>
     </view>}
 }

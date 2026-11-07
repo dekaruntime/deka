@@ -47,6 +47,42 @@ where
 {
     P::builder()
 }
+/// What a callback prop (any prop typed `Rc<dyn Fn(..) -> R>`) accepts: a
+/// plain closure, or an `Rc` the caller already shares. Generated setters
+/// convert through it, so components keep storing one shared `Rc`.
+#[doc(hidden)]
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not a callback of type `{T}`",
+    label = "expected a closure or an `Rc<{T}>`"
+)]
+pub trait IntoCallback<T: ?Sized, Marker> {
+    fn into_callback(self) -> std::rc::Rc<T>;
+}
+#[doc(hidden)]
+pub enum SharedCallback {}
+#[doc(hidden)]
+pub enum ClosureCallback {}
+impl<T: ?Sized> IntoCallback<T, SharedCallback> for std::rc::Rc<T> {
+    fn into_callback(self) -> std::rc::Rc<T> {
+        self
+    }
+}
+macro_rules! closure_callbacks {
+    ($($argument:ident),*) => {
+        impl<F, R, $($argument),*> IntoCallback<dyn Fn($($argument),*) -> R, ClosureCallback> for F
+        where
+            F: Fn($($argument),*) -> R + 'static,
+        {
+            fn into_callback(self) -> std::rc::Rc<dyn Fn($($argument),*) -> R> {
+                std::rc::Rc::new(self)
+            }
+        }
+    };
+}
+closure_callbacks!();
+closure_callbacks!(A);
+closure_callbacks!(A, B);
+closure_callbacks!(A, B, C);
 #[doc(hidden)]
 pub fn literal_string<T: From<&'static str>>(value: &'static str) -> T {
     value.into()

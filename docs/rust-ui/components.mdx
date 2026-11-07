@@ -6,7 +6,6 @@ The Rust UI set includes `Button`, `Input`, keyed `List`, horizontal `Tabs`,
 
 ```rust
 use deka_ui::{components::{Button, Input, Theme}, prelude::*};
-use std::rc::Rc;
 
 #[component]
 fn App() -> View {
@@ -15,7 +14,7 @@ fn App() -> View {
     view! { <view class="p-4 gap-3">
         <Input label="Name" value={name} theme={theme}/>
         <Button label="Clear" theme={theme}
-            on_press={Rc::new(move || name.set(String::new()))}/>
+            on_press={move || name.set(String::new())}/>
         <p>"Hello {name}"</p>
     </view> }
 }
@@ -43,7 +42,8 @@ signal updates or actions.
 
 ## Button and Input
 
-Button requires a visible `label` and `Rc<dyn Fn()>` `on_press` callback. Input
+Button requires a visible `label` and an `on_press` callback: a plain closure
+(`on_press={move || count.set(0)}`) or an `Rc<dyn Fn()>` you already share. Input
 requires a `label` and `Signal<String>` `value`. Both accept optional `id`, a
 shared `theme`, and a `Signal<bool>` `disabled`. Input also accepts a placeholder.
 Labels are exposed through the retained accessibility tree. Disabled controls
@@ -166,7 +166,8 @@ fn Notifications() -> View {
 ## Modal Dialog
 
 `Dialog` requires a unique nonempty `id`, a nonempty accessible `label`, a
-`Signal<bool>` open state and an `Rc<dyn Fn() -> View>` content factory. Pass an
+`Signal<bool>` open state and a content factory (a closure returning `View`, or an
+`Rc<dyn Fn() -> View>`). Pass an
 optional shared theme. Opening mounts the content, moves focus to its first
 available control and makes the background inert for keyboard, pointer, editor
 updates and accessibility actions. Tab and Shift-Tab wrap inside. Escape from
@@ -177,16 +178,15 @@ the parent.
 
 ```rust
 use deka_ui::{components::{Button, Dialog, Input}, prelude::*};
-use std::rc::Rc;
 
 #[component]
 fn Profile() -> View {
     let open = signal(false);
     let name = signal("Sami".to_owned());
     view! {<view class="gap-3">
-        <Button label="Edit profile" on_press={Rc::new(move || open.set(true))}/>
+        <Button label="Edit profile" on_press={move || open.set(true)}/>
         <Dialog id="profile" label="Edit profile" open={open}
-            content={Rc::new(move || view! {<Input label="Name" value={name}/>})}/>
+            content={move || view! {<Input label="Name" value={name}/>}}/>
     </view>}
 }
 ```
