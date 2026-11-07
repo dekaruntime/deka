@@ -82,6 +82,9 @@ CASES = [
      'if matches!(event, Event::KeyDown(key) if key == " ") {',
      'if matches!(event, Event::KeyDown(key) if key == "Enter") {',
      'checkbox_pointer_space_toggle_checked_state_mark_and_disabled'),
+    ('checkbox-mark', COMPONENTS,
+     'if on() { "opacity-100" } else { "opacity-0" }', '"opacity-100"',
+     'checkbox_pointer_space_toggle_checked_state_mark_and_disabled'),
     ('checked-semantics', VIEW,
      'checked: node.attribute("aria-checked").map(|v| v == "true"),', 'checked: None,',
      'checkbox_pointer_space_toggle_checked_state_mark_and_disabled'),
@@ -114,7 +117,8 @@ CASES = [
 # The theme test observes controls, so revert their surface/accent too.
 def mutation(name, text):
     if name == 'dark-theme-tokens':
-        for old, new in [("#2a2018","#fbf8f0"),("#f5efe2","#1a1611"),("#3ccb77","#0c8b43")]:
+        # Muted too: field rings and toggle tracks are drawn in it.
+        for old, new in [("#2a2018","#fbf8f0"),("#f5efe2","#1a1611"),("#3ccb77","#0c8b43"),("#a8937c","#6a5b4c")]:
             text = text.replace(old, new)
         # Both themes must now use the light accent foreground.
         text = text.replace('accent_foreground: "#1a1611"', 'accent_foreground: "#ffffff"')

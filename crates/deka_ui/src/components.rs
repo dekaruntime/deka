@@ -1167,7 +1167,7 @@ pub fn Select(
                 .attr("aria-haspopup", "listbox")
                 .attr("aria-controls", list_id)
                 .attr("aria-expanded", move || open.get().unwrap_or(false))
-                .attr("value", move || value())
+                .attr("value", value)
                 .attr("disabled", move || disabled.get().unwrap_or(true))
                 .attr("class", move || {
                     format!(
