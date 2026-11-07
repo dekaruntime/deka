@@ -127,6 +127,7 @@ enum Builder {
     Error(String),
     Ref(Box<View>, NodeRef),
     State(Box<View>, Rc<dyn Any>),
+    Component(&'static str, Box<View>),
 }
 struct Element {
     value_signal: Option<Signal<String>>,
@@ -141,7 +142,9 @@ impl View {
     fn movable(&self) -> bool {
         match &self.0 {
             Builder::Dynamic(_) => true,
-            Builder::Ref(view, _) | Builder::State(view, _) => view.movable(),
+            Builder::Ref(view, _) | Builder::State(view, _) | Builder::Component(_, view) => {
+                view.movable()
+            }
             _ => self.single_root(),
         }
     }
@@ -171,6 +174,12 @@ impl View {
     pub fn with_state<T: 'static>(self, state: ComponentState<T>) -> Self {
         Self(Builder::State(Box::new(self), state.erase()))
     }
+    /// Names the component whose body built this view. `#[component]` emits it;
+    /// the retained tree records the name on the view's mounted roots.
+    #[doc(hidden)]
+    pub fn __component(name: &'static str, view: Self) -> Self {
+        Self(Builder::Component(name, Box::new(view)))
+    }
     fn single_root(&self) -> bool {
         match &self.0 {
             Builder::Element(_) | Builder::Text(_) => true,
@@ -179,7 +188,9 @@ impl View {
             | Builder::HotNode(_, _, view)
             | Builder::HotProps(_, view)
             | Builder::HotPlacement(_, view) => view.single_root(),
-            Builder::Ref(view, _) | Builder::State(view, _) => view.single_root(),
+            Builder::Ref(view, _) | Builder::State(view, _) | Builder::Component(_, view) => {
+                view.single_root()
+            }
             _ => false,
         }
     }
@@ -316,7 +327,10 @@ impl View {
         }
         if !matches!(
             self.0,
-            Builder::Element(_) | Builder::Ref(_, _) | Builder::State(_, _)
+            Builder::Element(_)
+                | Builder::Ref(_, _)
+                | Builder::State(_, _)
+                | Builder::Component(_, _)
         ) {
             if !matches!(self.0, Builder::Error(_)) {
                 self.0 = Builder::Error("attributes/events/children require an element".into());
@@ -325,7 +339,9 @@ impl View {
         }
         match &mut self.0 {
             Builder::Element(element) => Some(element),
-            Builder::Ref(view, _) | Builder::State(view, _) => view.element_mut(),
+            Builder::Ref(view, _) | Builder::State(view, _) | Builder::Component(_, view) => {
+                view.element_mut()
+            }
             _ => None,
         }
     }
@@ -481,6 +497,9 @@ pub(crate) struct Context {
     pub(crate) session_id: u64,
     pub(crate) states: RefCell<BTreeMap<usize, PublishedState>>,
     next_state: Cell<usize>,
+    /// Mounted component roots in mount order (inner components first).
+    pub(crate) components: RefCell<BTreeMap<usize, (Anchor, &'static str)>>,
+    next_component: Cell<usize>,
     listeners: RefCell<BTreeMap<usize, Listener>>,
     next_listener: Cell<usize>,
     text_index: RefCell<Option<TextIndex>>,
@@ -524,7 +543,39 @@ impl Context {
         self.states.borrow_mut().insert(token, (anchor, state));
         token
     }
+    /// The nearest `#[component]` whose root is `node` or an ancestor of it.
+    #[cfg(feature = "trace")]
+    fn component_of(&self, node: &NodeHandle) -> Option<&'static str> {
+        let components = self.components.borrow();
+        let mut current = Some(node.clone());
+        while let Some(node) = current {
+            // Mount order: the innermost component of a shared root comes first.
+            if let Some((_, name)) = components
+                .values()
+                .find(|(anchor, _)| anchor.borrow().as_ref() == Some(&node))
+            {
+                return Some(name);
+            }
+            current = node.parent();
+        }
+        None
+    }
+    fn name_component(&self, anchor: Anchor, name: &'static str) -> usize {
+        let token = self.next_component.get();
+        self.next_component
+            .set(token.checked_add(1).expect("component identity exhausted"));
+        self.components.borrow_mut().insert(token, (anchor, name));
+        token
+    }
     fn report(&self, path: &[usize], binding: &str, message: String) {
+        // Structure only: the message can quote an authored value (trace.rs).
+        #[cfg(feature = "trace")]
+        tracing::error!(
+            name: "ui_error",
+            target: "deka_ui::error",
+            path = ?path,
+            binding = %binding,
+        );
         let error = UiError {
             path: path.to_vec(),
             binding: binding.into(),
@@ -580,6 +631,8 @@ impl Context {
     }
     pub(crate) fn changed(&self, changed: bool) {
         if changed {
+            #[cfg(feature = "trace")]
+            crate::trace::patched();
             self.patches.set(self.patches.get() + 1);
             if !self.pending_frame.replace(true)
                 && let Some(waker) = self.waker.borrow().as_ref()
@@ -618,6 +671,7 @@ struct Registrations {
     hot_mounts: Vec<Rc<crate::hot_reload::Mount>>,
     effects: Vec<Effect>,
     states: Vec<usize>,
+    components: Vec<usize>,
     reactive: Vec<crate::reactive::ReactiveOwner>,
     events: Vec<usize>,
     groups: Vec<Rc<RefCell<Registrations>>>,
@@ -629,6 +683,7 @@ impl Registrations {
         self.hot_mounts.append(&mut other.hot_mounts);
         self.effects.append(&mut other.effects);
         self.states.append(&mut other.states);
+        self.components.append(&mut other.components);
         self.reactive.append(&mut other.reactive);
         self.events.append(&mut other.events);
         self.groups.append(&mut other.groups);
@@ -644,6 +699,20 @@ impl Drop for Registrations {
         if let Some(context) = self.context.upgrade() {
             for token in self.states.drain(..) {
                 context.states.borrow_mut().remove(&token);
+            }
+            for token in self.components.drain(..) {
+                let _removed = context.components.borrow_mut().remove(&token);
+                #[cfg(feature = "trace")]
+                if let Some((anchor, name)) = _removed
+                    && let Some(node) = anchor.borrow().as_ref()
+                {
+                    tracing::info!(
+                        name: "unmount",
+                        target: "deka_ui::tree",
+                        component = %name,
+                        node = %node.renderer_id(),
+                    );
+                }
             }
             for token in self.events.drain(..) {
                 context.listeners.borrow_mut().remove(&token);
@@ -682,6 +751,7 @@ impl Prepared {
                 context: Rc::downgrade(context),
                 effects: vec![],
                 states: vec![],
+                components: vec![],
                 reactive: vec![],
                 events: vec![],
                 groups: vec![],
@@ -722,9 +792,43 @@ impl Prepared {
                 reference.capture(node, context);
             }
         }
+        #[cfg(feature = "trace")]
+        if tracing::enabled!(target: "deka_ui::tree", tracing::Level::INFO) {
+            // Components inside dynamic children or keyed rows move their
+            // registrations into a group before this attach; their anchors
+            // are still these, so match by anchor.
+            let attached: std::collections::HashSet<_> = self
+                .anchors
+                .iter()
+                .map(|(_, anchor)| Rc::as_ptr(anchor))
+                .collect();
+            for (anchor, name) in context.components.borrow().values() {
+                if attached.contains(&Rc::as_ptr(anchor))
+                    && let Some(node) = anchor.borrow().as_ref()
+                {
+                    tracing::info!(
+                        name: "mount",
+                        target: "deka_ui::tree",
+                        component = %name,
+                        node = %node.renderer_id(),
+                    );
+                }
+            }
+        }
     }
 }
 
+/// A `patch` event for one changed retained property: the node and the binding
+/// name (`text`, `class`, an attribute name, `children`), never the value.
+fn trace_patch(_node: &NodeHandle, _binding: &str) {
+    #[cfg(feature = "trace")]
+    tracing::debug!(
+        name: "patch",
+        target: "deka_ui::reactive",
+        node = %_node.renderer_id(),
+        binding = %_binding,
+    );
+}
 fn bind(
     value: Attribute,
     path: &[usize],
@@ -750,7 +854,12 @@ fn bind(
                 let value = context.at(&path, &binding, &mut getter);
                 if let Some(node) = target.borrow().as_ref() {
                     match patch(node, value) {
-                        Ok(changed) => context.changed(changed),
+                        Ok(changed) => {
+                            if changed {
+                                trace_patch(node, &binding);
+                            }
+                            context.changed(changed)
+                        }
                         Err(error) => context.report(&path, &binding, error),
                     }
                 } else {
@@ -836,6 +945,7 @@ fn prepare_dynamic(
             };
             next.attach(&roots, &context);
             *owner.borrow_mut() = next.registrations;
+            trace_patch(&parent, "children");
             context.changed(true);
         } else {
             *output.borrow_mut() = Some(next);
@@ -908,6 +1018,17 @@ fn prepare(
                     context,
                 );
             }
+            Builder::Component(name, view) => {
+                return prepare(
+                    View(Builder::Component(
+                        name,
+                        Box::new(View(Builder::HotPlacement(placement, view))),
+                    )),
+                    path,
+                    parent,
+                    context,
+                );
+            }
             _ => return prepare(*view, path, parent, context),
         },
         #[cfg(all(feature = "hot-reload", debug_assertions))]
@@ -954,6 +1075,15 @@ fn prepare(
                 next.registrations
                     .states
                     .push(context.publish(anchor.clone(), state.clone()));
+            }
+            return Ok(next);
+        }
+        Builder::Component(name, view) => {
+            let mut next = prepare(*view, path, parent, context)?;
+            for anchor in &next.root_anchors {
+                next.registrations
+                    .components
+                    .push(context.name_component(anchor.clone(), name));
             }
             return Ok(next);
         }
@@ -1067,6 +1197,7 @@ fn prepare(
                         owned_rows
                             .borrow_mut()
                             .retain(|key, _| present.contains(key));
+                        trace_patch(&container, "keyed children");
                         context.changed(true);
                     } else {
                         let mut all = Prepared::new(&context);
@@ -1436,12 +1567,50 @@ impl UiApp {
             .get(&token)
             .and_then(|listener| listener.anchor.borrow().as_ref().map(NodeHandle::slot))
             .unwrap_or_default();
+        #[cfg(feature = "trace")]
+        let span = self.dispatch_span(token, &event);
         self.context
             .owned_event(&self.scope, &path, "event", || callback.borrow_mut()(event));
+        #[cfg(feature = "trace")]
+        span.record("patches", self.context.patches.get() - before);
         if self.context.patches.get() != before {
             self.patch_passes.set(self.patch_passes.get() + 1);
         }
         true
+    }
+    /// The `dispatch` span: event kind, target node and its nearest component.
+    /// Never the event's payload (typed text, key names, pointer position).
+    #[cfg(feature = "trace")]
+    fn dispatch_span(&self, token: usize, event: &Event) -> tracing::span::EnteredSpan {
+        let kind = match event.kind() {
+            EventKind::Click => "click",
+            EventKind::Input => "input",
+            EventKind::KeyDown => "keydown",
+            EventKind::ContextMenu => "contextmenu",
+        };
+        let span = tracing::debug_span!(
+            target: "deka_ui::reactive",
+            "dispatch",
+            kind,
+            node = tracing::field::Empty,
+            component = tracing::field::Empty,
+            patches = tracing::field::Empty,
+        );
+        if !span.is_disabled() {
+            let node = self
+                .context
+                .listeners
+                .borrow()
+                .get(&token)
+                .and_then(|listener| listener.anchor.borrow().clone());
+            if let Some(node) = node {
+                span.record("node", node.renderer_id().as_str());
+                if let Some(component) = self.context.component_of(&node) {
+                    span.record("component", component);
+                }
+            }
+        }
+        span.entered()
     }
     /// Drain the last 128 operational mount/binding errors (oldest evicted).
     /// Every occurrence has already been delivered to the sink.

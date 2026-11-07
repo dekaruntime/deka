@@ -36,6 +36,8 @@ gpu = [
     "dep:libc",
 ]
 world-audio = ["gpu", "dep:rodio"]
+# `tracing` spans for frame stages and start-up marks; deka-ui's `trace` turns it on.
+trace = ["dep:tracing"]
 program = ["deka_native_ir/program"]
 # Named by deka_vm's and deka_cli's `gpu`/`desktop` features. It selected GPUI's
 # run-time Metal shader compilation; every shader is compiled at run time now.
@@ -51,6 +53,7 @@ swash = "=0.2.10"
 fontique = { version = "=0.11.1", features = ["fontconfig-dlopen"] }
 serde = { version = "1", features = ["derive"] }
 taffy = { version = "=0.9.0", default-features = false, features = ["std", "taffy_tree", "flexbox"] }
+tracing = { version = "0.1.44", default-features = false, features = ["std"], optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 rfd = { package = "deka-rfd", path = "../../vendor/rfd", version = "=0.17.2", optional = true }

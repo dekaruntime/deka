@@ -219,6 +219,10 @@ impl Renderer {
         let width = width.clamp(1., 8192.);
         let height = height.clamp(1., 8192.);
         let scale = scale.clamp(1., 3.);
+        // Layout includes text measurement (parley shaping in taffy's measure
+        // callback); `scene` includes glyph rasterisation.
+        #[cfg(feature = "trace")]
+        let layout_span = tracing::trace_span!(target: "deka_ui::frame", "layout").entered();
         let root = crate::layout::normalize(root);
         let mut tree = TaffyTree::new();
         let item = crate::layout::tree(&root, 0x1a1611, 16., false, &mut tree);
@@ -240,6 +244,10 @@ impl Renderer {
             },
         )
         .expect("scene layout");
+        #[cfg(feature = "trace")]
+        drop(layout_span);
+        #[cfg(feature = "trace")]
+        let _scene_span = tracing::trace_span!(target: "deka_ui::frame", "scene").entered();
         let mut scene = Scene {
             width,
             height,

@@ -1,6 +1,16 @@
 //! Rust UI authoring support for deka (APS 74).
 //!
 //! Reactive Rust authoring on deka's shared retained tree and renderer.
+//!
+//! With the `trace` feature (on by default) deka emits [`tracing`] spans and
+//! events under the `deka_ui::*` targets: `deka_ui::reactive` (dispatch, batch,
+//! patch), `deka_ui::tree` (component mount and unmount), `deka_ui::error`,
+//! `deka_ui::frame` and `deka_ui::startup`. Install any subscriber to see them;
+//! deka installs none. Fields carry node ids, tags, component and binding names,
+//! counts and durations, never text, input values, attribute values or
+//! clipboard data.
+//!
+//! [`tracing`]: https://docs.rs/tracing
 extern crate self as deka_ui;
 pub mod components;
 pub mod reactive;
@@ -23,6 +33,8 @@ pub use native_services::{Menu, MenuItem};
 #[cfg(all(feature = "hot-reload", debug_assertions))]
 pub mod hot_reload;
 mod retained;
+#[cfg(feature = "trace")]
+mod trace;
 mod view;
 #[cfg(all(feature = "desktop", not(target_arch = "wasm32")))]
 pub use deka_native_ui::window::Options as WindowOptions;

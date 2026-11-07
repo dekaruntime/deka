@@ -11,8 +11,12 @@ keywords = ["ui", "gui", "desktop", "wasm", "reactive"]
 categories = ["gui", "wasm"]
 
 [features]
-default = ["desktop"]
+default = ["desktop", "trace"]
 desktop = ["deka_native_ui/gpu"]
+# `tracing` spans and events for frames, dispatch, patches, mounts and errors
+# (APS 72 amendment, part A). deka never installs a subscriber; without this
+# feature no callsite is compiled.
+trace = ["dep:tracing", "deka_native_ui/trace"]
 web = ["dep:wasm-bindgen", "dep:serde_json", "dep:serde"]
 tour = []
 web-test = ["web"]
@@ -24,6 +28,7 @@ serde = { version = "1", features = ["derive"], optional = true }
 deka-ui-macros = { version = "0.1.0", path = "../deka_ui_macros" }
 deka_native_ir = { package = "deka-ui-core", version = "0.1.0", path = "../deka_native_ir" }
 deka_native_ui = { package = "deka-ui-native", version = "0.1.0", path = "../deka_native_ui" }
+tracing = { version = "0.1.44", default-features = false, features = ["std"], optional = true }
 
 [[example]]
 name = "counter"
@@ -35,7 +40,9 @@ required-features = ["desktop"]
 
 [dev-dependencies]
 trybuild = "1"
-deka_vm = { path = "../deka_vm", features = ["compiler", "host", "ui"] }
+# The capture subscriber in tests/trace.rs, with and without the `trace` feature.
+tracing = { version = "0.1.44", default-features = false, features = ["std"] }
+deka_vm ={ path = "../deka_vm", features = ["compiler", "host", "ui"] }
 serde_json = "1"
 
 [[example]]

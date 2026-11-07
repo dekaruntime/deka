@@ -43,6 +43,8 @@ jobs:
           cargo check --locked --release -p deka-ui -p deka-ui-macros -p deka-ui-tour --all-targets
           cargo clippy --locked --release -p deka-ui -p deka-ui-macros -p deka-ui-tour --all-targets --all-features --no-deps -- -D warnings
           ./scripts/test-rust-ui.sh
+          # `trace` off must leave no unused code behind (the tests above run both ways).
+          cargo clippy --locked --release -p deka-ui --no-default-features --features tour,web --all-targets --no-deps -- -D warnings
           python3 scripts/rust-ui-components/revert.py
           # A feature-less invocation must refuse to silently skip these gates.
           if cargo test --locked --release -p deka-ui --no-default-features --test required_features; then
@@ -130,6 +132,8 @@ jobs:
       - name: Build the compiled Rust tour and source/expectation manifests
         run: |
           cargo clippy --locked --target wasm32-unknown-unknown -p deka-ui-tour --no-deps -- -D warnings
+          # The tour builds without `trace`; the browser build with it must compile too.
+          cargo clippy --locked --target wasm32-unknown-unknown -p deka-ui --no-default-features --features web,tour,trace --no-deps -- -D warnings
           python3 scripts/build-rust-tour.py --out .tmp/rust-tour
           cargo clean -p deka-ui-tour --profile native --target wasm32-unknown-unknown
           python3 scripts/build-rust-tour.py --out .tmp/rust-tour-second

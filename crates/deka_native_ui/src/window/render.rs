@@ -179,10 +179,16 @@ impl Gpu {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("deka frame"),
             });
+        #[cfg(feature = "trace")]
+        let encode_span = tracing::trace_span!(target: "deka_ui::frame", "encode").entered();
         self.sync_images(scene, &mut encoder);
         self.scene.reset_and_resize(w, h);
         encode::encode(&mut self.scene, scene, scale, &self.images);
         self.scene.flush();
+        #[cfg(feature = "trace")]
+        drop(encode_span);
+        #[cfg(feature = "trace")]
+        let draw_span = tracing::trace_span!(target: "deka_ui::frame", "draw").entered();
         self.renderer
             .render(
                 &self.scene,
@@ -200,6 +206,10 @@ impl Gpu {
                 vello_gpu::TargetInit::Clear(vello_gpu::ClearSettings::default()),
             )
             .map_err(|e| format!("render: {e}"))?;
+        #[cfg(feature = "trace")]
+        drop(draw_span);
+        #[cfg(feature = "trace")]
+        let _submit_span = tracing::trace_span!(target: "deka_ui::frame", "submit").entered();
         self.queue.submit([encoder.finish()]);
         Ok(())
     }

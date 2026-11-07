@@ -276,6 +276,8 @@ impl<T: 'static> Signal<T> {
             .0
             .try_borrow_mut()
             .map_err(|_| ReactiveError::BorrowedValue)? = Some(value);
+        #[cfg(feature = "trace")]
+        core.count(|counts| counts.signal_writes += 1);
         core.changed(self.slot);
         Ok(())
     }
@@ -308,6 +310,8 @@ struct Write {
 }
 impl Drop for Write {
     fn drop(&mut self) {
+        #[cfg(feature = "trace")]
+        self.core.count(|counts| counts.signal_writes += 1);
         self.core.changed(self.slot);
     }
 }
@@ -444,6 +448,9 @@ struct Core {
     dirty: RefCell<BTreeSet<usize>>,
     depth: Cell<usize>,
     flushing: Cell<bool>,
+    /// Writes and reactions since the last reaction pass, for its `batch` span.
+    #[cfg(feature = "trace")]
+    counts: Cell<crate::trace::Counts>,
 }
 fn observe(kind: Kind, mut run: impl FnMut() + 'static) -> Effect {
     // Reactions retain the window context in which they were registered,
@@ -509,13 +516,24 @@ impl Core {
             self.flush();
         }
     }
+    #[cfg(feature = "trace")]
+    fn count(&self, update: impl FnOnce(&mut crate::trace::Counts)) {
+        let mut counts = self.counts.get();
+        update(&mut counts);
+        self.counts.set(counts);
+    }
     fn evaluate(self: &Rc<Self>, slot: usize) {
         let execution = self.observers.borrow_mut()[slot]
             .as_mut()
-            .map(|o| (o.callback.clone(), o.run_owner.take()));
-        let Some((callback, previous_owner)) = execution else {
+            .map(|o| (o.callback.clone(), o.run_owner.take(), o.kind));
+        let Some((callback, previous_owner, _kind)) = execution else {
             return;
         };
+        #[cfg(feature = "trace")]
+        self.count(|counts| match _kind {
+            Kind::Derived => counts.derived += 1,
+            Kind::Effect => counts.bindings += 1,
+        });
         drop(previous_owner);
         let generation = self.observer_generations.borrow()[slot];
         let (_, owner) = Scope(self.clone()).run(|| {
@@ -544,6 +562,8 @@ impl Core {
             return;
         }
         let _flushing = Flushing(self.clone());
+        #[cfg(feature = "trace")]
+        let _batch = BatchSpan::open(self);
         let mut turns = 0;
         loop {
             let next = {
@@ -576,6 +596,53 @@ struct Flushing(Rc<Core>);
 impl Drop for Flushing {
     fn drop(&mut self) {
         self.0.flushing.set(false);
+    }
+}
+/// The `batch` span of one reaction pass. It opens only when the pass has work
+/// (pending writes or dirty reactions) and records its counts when it closes,
+/// including writes and reactions made during the pass.
+#[cfg(feature = "trace")]
+struct BatchSpan {
+    core: Rc<Core>,
+    span: tracing::span::EnteredSpan,
+    patches: u64,
+}
+#[cfg(feature = "trace")]
+impl BatchSpan {
+    fn open(core: &Rc<Core>) -> Option<Self> {
+        if core.counts.get().is_empty() && core.dirty.borrow().is_empty() {
+            return None;
+        }
+        let span = tracing::debug_span!(
+            target: "deka_ui::reactive",
+            "batch",
+            signal_writes = tracing::field::Empty,
+            derived = tracing::field::Empty,
+            bindings = tracing::field::Empty,
+            patches = tracing::field::Empty,
+        );
+        if span.is_disabled() {
+            core.counts.take();
+            return None;
+        }
+        Some(Self {
+            core: core.clone(),
+            span: span.entered(),
+            patches: crate::trace::patches(),
+        })
+    }
+}
+#[cfg(feature = "trace")]
+impl Drop for BatchSpan {
+    fn drop(&mut self) {
+        let counts = self.core.counts.take();
+        self.span.record("signal_writes", counts.signal_writes);
+        self.span.record("derived", counts.derived);
+        self.span.record("bindings", counts.bindings);
+        self.span.record(
+            "patches",
+            crate::trace::patches().wrapping_sub(self.patches),
+        );
     }
 }
 struct Capture {
