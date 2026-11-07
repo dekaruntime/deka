@@ -1,64 +1,39 @@
 # Deka repository guide
 
-Deka is consolidating its native frontend and runtime here for the 0.60.0
-milestone. The legacy JavaScript CLI remains in the workspace while its commands
-and downstream consumers migrate. Do not confuse a working native preview with
-completion of that migration.
+deka is a UI library for Rust applications (APS 74), published on crates.io as
+`deka-ui`. DekaScript (the language, its compiler and VM, the legacy V8 CLI, packages,
+registry and the corpus gate) retired in deka#1470; 0.61.0 was its last release, and
+git history keeps the code.
 
-## Native source
+## Workspace
 
-| Path | Responsibility |
-| --- | --- |
-| `crates/deka_syntax` | Lexer, parser, typechecker and diagnostics imported from DSC |
-| `crates/deka_native_ir` | Node and styling model shared by native hosts |
-| `crates/deka_native_ui` | Layout, text, scene generation and animation |
-| `crates/deka_vm` | Bytecode compiler, VM, heap, host operations and component state |
-| `tools/deka-package` | Build-time Tauri bundler adapter configured by `deka.json` |
-
-These use local path dependencies. The import provenance is in
-`tasks/native-source-imports.json`; migration status is in
-`tasks/consolidation-1197.md`. The VM's comparison-only V8 feature is optional,
-and the shipped native example does not enable it.
+| Path | Package | Responsibility |
+| --- | --- | --- |
+| `crates/deka_ui` | `deka-ui` | The library users install: components, signals, `view!`, launch, browser build |
+| `crates/deka_ui_macros` | `deka-ui-macros` | `#[component]` and `view!` |
+| `crates/deka_native_ir` | `deka-ui-core` | Node and style model shared by the renderer and the library |
+| `crates/deka_native_ui` | `deka-ui-native` | Layout, text, scene generation, animation and the desktop window |
+| `crates/deka_ui_dev` | `deka-ui-dev` | The `cargo deka` subcommand (`cargo deka dev`, hot reload) |
+| `crates/deka_ui_tour` | `deka-ui-tour` | The compiled browser tour |
+| `vendor/vello_gpu`, `vendor/vello_gpu_shaders`, `vendor/rfd` | `deka-vello-gpu`, `deka-vello-gpu-shaders`, `deka-rfd` | deka's published forks, imported under their upstream names |
 
 ## Build and validate
 
 ```sh
-cargo build --locked --release -p deka_vm --features compiler,host,ui
-./run.sh
 cargo check --locked --workspace --all-targets
 cargo clippy --locked --workspace --all-targets --all-features
+./scripts/test-rust-ui.sh
 ```
 
-On supported desktop hosts, build the renderer with
-`cargo build --locked --profile native -p deka_vm --features gpu --bin dvm-ui`.
-The `native` profile preserves the preview's size optimization, LTO and stripping
-without changing the legacy CLI's release profile.
-Packaging commands and relocation checks are in `tools/deka-package/README.md`.
-See [TESTING.md](TESTING.md) for runtime versus app testing.
-
-## Legacy CLI and downstreams
-
-`crates/cli` composes the shipped legacy CLI. `crates/run`, `runtime`, `engine`,
-`deka_host` and related crates still implement its JavaScript execution path.
-`crates/deka_test` implements public app testing (`deka test`) and stays in the
-product. `crates/self_cmd` retains checksummed tour fetching and maintenance.
-The retired external corpus is no longer a fetch target or release prerequisite.
-
-Build the legacy CLI with `cargo build --release -p cli`. Its compiler-dependent
-tests need the published DSC pinned in `scripts/dsc-version`; install it with
-`scripts/ci-install-dsc.sh`. Native VM tests do not need that executable.
-
-The website owns the tour UI and browser verification. Its migration is tracked
-in website#197. Compiler/VM/renderer browser artifacts must be a compatible set;
-old JavaScript compiler WASM and earlier restricted-interpreter previews are not
-proof of the new VM's browser behavior.
+The CI workflow (`.github/workflows/vm-experiment.yml`, called by `ci.yml`) lists every
+gate; [TESTING.md](TESTING.md) explains them. Development tooling is in
+[docs/rust-ui/development.mdx](docs/rust-ui/development.mdx).
 
 ## Releases
 
-[VERSIONING.md](VERSIONING.md) describes the consolidation boundary.
-[RELEASE.md](RELEASE.md) and [PUBLISH.md](PUBLISH.md) describe the existing canary
-and promotion workflows. The external corpus's lockstep/version/site cascade is
-retired. The remaining legacy DSC artifact dependency is explicit until migration.
+[RELEASE.md](RELEASE.md), [PUBLISH.md](PUBLISH.md) and [VERSIONING.md](VERSIONING.md)
+describe the canary and promotion workflows as they stood for DekaScript; they have not
+been reworked for deka-ui yet (deka#1470 lists what they still build). The deka-ui crates
+publish through `.github/workflows/publish-crates.yml`.
 
-Agents submit PRs; humans own merge and promotion. No archival, deployment or
-release is implied by a local source import or a green test run.
+Agents submit PRs; humans own merge and promotion.

@@ -37,7 +37,7 @@ gpu = [
 ]
 world-audio = ["gpu", "dep:rodio"]
 program = ["deka_native_ir/program"]
-# Named by deka_vm's and deka_cli's `gpu`/`desktop` features. It selected GPUI's
+# Kept so existing feature lists still resolve (the retired deka_vm/deka_cli named it). It selected GPUI's
 # run-time Metal shader compilation; every shader is compiled at run time now.
 runtime-shaders = ["gpu"]
 

@@ -26,18 +26,14 @@ jobs:
           components: rustfmt, clippy
       - uses: mozilla-actions/sccache-action@v0.0.9
       - run: sccache --show-stats
-      - name: Check and test the local frontend and runtime
+      - name: Check and test the renderer
         run: |
-          cargo fmt -p deka-fmt -p deka_native_web -p deka_vm -p deka-ui-core -p deka-ui-native -p deka_cli -p deka_executable --check
-          cargo check --locked -p deka_vm --all-targets --features compiler,host,ui
-          cargo clippy --locked -p deka_vm --all-targets --features compiler,host,ui --no-deps -- -D warnings
+          cargo fmt -p deka-ui-core -p deka-ui-native --check
           # The desktop window (winit + wgpu + vello_gpu) builds on Linux with no system
           # packages: X11, Wayland and Vulkan are loaded at run time. Its GPU tests run on macOS.
           cargo clippy --locked -p deka-ui-native --all-targets --features gpu --no-deps -- -D warnings
           cargo test --locked -p deka-ui-native --features gpu
-          ./run.sh
-          cargo test --locked --release -p deka_cli --no-default-features
-      - name: Check Rust UI and compare every tour lesson with the VM
+      - name: Check Rust UI and compare every tour lesson with its DekaScript original
         run: |
           cargo fmt -p deka-ui -p deka-ui-macros -p deka-ui-tour --check
           cargo check --locked --release -p deka-ui -p deka-ui-macros -p deka-ui-tour --all-targets
@@ -61,14 +57,6 @@ jobs:
           # release.py builds the browser example and runs wasm-bindgen on it.
           cargo install --locked wasm-bindgen-cli --version 0.2.128
           python3 scripts/rust-ui-hot-reload/release.py
-      - name: Compile source and execute without a compiler
-        run: |
-          cargo build --locked --release -p deka_vm --features compiler,host,ui
-          target/release/dvm crates/deka_vm/examples/host.ds
-          target/release/dvmc crates/deka_vm/examples/host.ds target/host.dvm.json
-          cargo build --locked --release -p deka_vm --no-default-features --features host --bin dvm
-          target/release/dvm target/host.dvm.json
-          cargo build --locked --release -p deka_vm --no-default-features --bin dvm-core
   desktop-build:
     runs-on: macos-15
     env:
@@ -83,35 +71,19 @@ jobs:
       - run: sccache --show-stats
       - name: Check desktop and engine dependency boundary
         run: |
-          cargo check --locked -p deka_vm --all-targets --all-features
-          cargo test --locked --release -p deka_cli --lib
           # macOS always ships Japanese and colour-emoji faces (the system font fallback test), and
           # every runner has a Metal device, so the window's pixel tests draw on a real GPU here.
           cargo test --locked --release -p deka-ui-native --features world-audio
           cargo test --locked --release -p deka-ui --features tour,web --test components_native
           cargo clippy --locked -p deka-ui-native --all-targets --all-features --no-deps -- -D warnings
           # GPUI is gone: no desktop crate may link it again.
-          for package in deka-ui-native deka_vm deka_cli; do
+          for package in deka-ui-native deka-ui; do
             cargo tree --locked -p "$package" --all-features -e normal --prefix none > "tree-$package.txt"
             if grep -q '^gpui ' "tree-$package.txt"; then
               echo "$package depends on gpui"
               exit 1
             fi
           done
-          cargo tree --locked -p deka_vm --no-default-features --features compiler,gpu -e normal --prefix none > native-dependencies.txt
-          if grep -Eq '^(deno_core|deno_v8|serde_v8|v8) ' native-dependencies.txt; then
-            echo "VM-only feature set unexpectedly links a V8 dependency"
-            exit 1
-          fi
-      - name: Package and exercise relocated native application
-        env:
-          CARGO_TARGET_DIR: ${{ github.workspace }}/target
-        run: |
-          cargo fmt --manifest-path tools/deka-package/Cargo.toml --check
-          cargo clippy --locked --manifest-path tools/deka-package/Cargo.toml --workspace --all-targets --all-features --no-deps -- -D warnings
-          cargo build --locked --profile native -p deka_vm --no-default-features --features gpu --bin dvm-ui
-          cargo build --locked --release --manifest-path tools/deka-package/Cargo.toml
-          python3 tools/deka-package/test_bundle.py target/release/dvm-package target/native/dvm-ui crates/deka_vm/examples/packaged-counter/deka.json target/package-tests
 
   rust-tour-wasm:
     runs-on: ubuntu-latest

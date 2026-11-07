@@ -777,18 +777,7 @@ mod tests {
             Expr::Closure(_)
         ));
         assert!(nodes(&rstml::parse2(tokens.clone()).unwrap()).is_ok());
-        let arena = bumpalo::Bump::new();
-        let stringified = tokens.to_string();
-        assert!(!stringified.contains('\n'));
-        let ds = format!("export fn App(){{return ({stringified});}}");
-        let result = deka_syntax::parse::parse(&ds, &arena);
-        assert!(result.errors.is_empty(), "{:#?}", result.errors);
-        assert_eq!(
-            result.program.unwrap().span.end.line,
-            1,
-            "stringification loses the original markup lines"
-        );
-        let ds = "export fn App(){return (<view><button onClick={fn(){}}>Count</button></view>);}";
-        assert!(deka_syntax::parse::parse(ds, &arena).errors.is_empty());
+        // Stringifying the tokens loses the original markup lines; only spans keep them.
+        assert!(!tokens.to_string().contains('\n'));
     }
 }
