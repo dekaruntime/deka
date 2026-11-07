@@ -223,10 +223,10 @@ impl BrowserApp {
         handled
     }
     pub fn semantic_nodes(&self) -> Result<String, String> {
-        use deka_native_ui::{Application, SemanticRole};
+        use deka_native_ui::Application;
         let nodes: Vec<_> = self.app.semantics().into_iter().map(|node| serde_json::json!({
-            "id":node.id,"parent":node.parent,"name":node.name,"value":node.value,"disabled":node.disabled,"hidden":node.hidden,"tabIndex":node.tab_index,"clickable":node.clickable,"selected":node.selected,"controls":node.controls,"expanded":node.expanded,"hasPopup":node.has_popup,
-            "role": match node.role { SemanticRole::Group => "group", SemanticRole::Label => "text", SemanticRole::Button => "button", SemanticRole::TextInput => "input", SemanticRole::MultilineTextInput => "textarea", SemanticRole::List => "list", SemanticRole::ListItem => "listitem", SemanticRole::TabList => "tablist", SemanticRole::Tab => "tab", SemanticRole::TabPanel => "tabpanel", SemanticRole::Status => "status", SemanticRole::Dialog => "dialog", SemanticRole::Menu => "menu", SemanticRole::MenuItem => "menuitem" }
+            "id":node.id,"parent":node.parent,"name":node.name,"value":node.value,"disabled":node.disabled,"hidden":node.hidden,"tabIndex":node.tab_index,"clickable":node.clickable,"selected":node.selected,"controls":node.controls,"expanded":node.expanded,
+            "hasPopup":node.has_popup.map(|popup| popup.as_str()),"checked":node.checked,"role":node.role.as_str()
         })).collect();
         serde_json::to_string(&nodes).map_err(|e| e.to_string())
     }

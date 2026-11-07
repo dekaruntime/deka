@@ -58,7 +58,30 @@ pub struct SemanticNode {
     pub selected: Option<bool>,
     pub controls: Option<String>,
     pub expanded: Option<bool>,
-    pub has_popup: bool,
+    pub has_popup: Option<SemanticPopup>,
+    /// Checked state of a checkbox or switch.
+    pub checked: Option<bool>,
+}
+/// The kind of popup a control opens (`aria-haspopup`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SemanticPopup {
+    Menu,
+    Listbox,
+}
+impl SemanticPopup {
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "menu" | "true" => Some(Self::Menu),
+            "listbox" => Some(Self::Listbox),
+            _ => None,
+        }
+    }
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Menu => "menu",
+            Self::Listbox => "listbox",
+        }
+    }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SemanticRole {
@@ -76,6 +99,70 @@ pub enum SemanticRole {
     Dialog,
     Menu,
     MenuItem,
+    Checkbox,
+    Switch,
+    ComboBox,
+    ListBox,
+    ListBoxOption,
+}
+impl SemanticRole {
+    /// The ARIA role name hosts publish (`Label` is plain text).
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Group => "group",
+            Self::Label => "text",
+            Self::Button => "button",
+            Self::TextInput => "input",
+            Self::MultilineTextInput => "textarea",
+            Self::List => "list",
+            Self::ListItem => "listitem",
+            Self::TabList => "tablist",
+            Self::Tab => "tab",
+            Self::TabPanel => "tabpanel",
+            Self::Status => "status",
+            Self::Dialog => "dialog",
+            Self::Menu => "menu",
+            Self::MenuItem => "menuitem",
+            Self::Checkbox => "checkbox",
+            Self::Switch => "switch",
+            Self::ComboBox => "combobox",
+            Self::ListBox => "listbox",
+            Self::ListBoxOption => "option",
+        }
+    }
+    /// Roles whose explicit `role` attribute selects them; the others come
+    /// from the element tag.
+    pub fn from_attribute(role: &str) -> Option<Self> {
+        Some(match role {
+            "list" => Self::List,
+            "listitem" => Self::ListItem,
+            "tablist" => Self::TabList,
+            "tab" => Self::Tab,
+            "tabpanel" => Self::TabPanel,
+            "status" => Self::Status,
+            "dialog" => Self::Dialog,
+            "menu" => Self::Menu,
+            "menuitem" => Self::MenuItem,
+            "checkbox" => Self::Checkbox,
+            "switch" => Self::Switch,
+            "combobox" => Self::ComboBox,
+            "listbox" => Self::ListBox,
+            "option" => Self::ListBoxOption,
+            _ => return None,
+        })
+    }
+    /// A leaf control: its descendant text is its name, not separate nodes.
+    pub const fn names_from_content(self) -> bool {
+        matches!(
+            self,
+            Self::Button
+                | Self::Tab
+                | Self::Checkbox
+                | Self::Switch
+                | Self::ComboBox
+                | Self::ListBoxOption
+        )
+    }
 }
 /// Positive tab indices precede natural source order; negative indices allow
 /// explicit focus only. Disabled/hidden nodes never receive focus/actions.

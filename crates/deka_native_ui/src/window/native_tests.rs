@@ -44,7 +44,8 @@ impl Application for App {
             selected: None,
             controls: None,
             expanded: None,
-            has_popup: false,
+            has_popup: None,
+            checked: None,
         };
         vec![
             node(

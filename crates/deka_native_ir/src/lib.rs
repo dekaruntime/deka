@@ -264,5 +264,6 @@ pub fn is_supported_attribute(name: &str) -> bool {
             | "aria-modal"
             | "aria-expanded"
             | "aria-haspopup"
+            | "aria-checked"
     )
 }

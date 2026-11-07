@@ -169,6 +169,8 @@ export function mount(app, canvas, inspect = false) {
     } catch(error) { fail(error) }
   }
   const semantics = new Map()
+  // Pointer-and-keyboard controls mirrored as positioned native buttons.
+  const controlRoles = ['button','tab','menuitem','checkbox','switch','combobox','option']
   const previousTabIndex = canvas.getAttribute("tabindex")
   const previousAriaHidden = canvas.getAttribute("aria-hidden")
   canvas.tabIndex = -1; canvas.setAttribute("aria-hidden", "true")
@@ -218,10 +220,10 @@ export function mount(app, canvas, inspect = false) {
       active.add(node.id)
       let element = inputs.get(node.id) ?? semantics.get(node.id)
       if (!element) {
-        element = document.createElement((['button','tab','menuitem'].includes(node.role)) ? 'button' : node.role === 'text' ? 'span' : 'div')
+        element = document.createElement(controlRoles.includes(node.role) ? 'button' : node.role === 'text' ? 'span' : 'div')
         element.addEventListener('keydown', semanticKey)
-        if (['group','list','listitem','tablist','tabpanel','status','dialog','menu'].includes(node.role)) { element.setAttribute('role', node.role); element.style.display='contents' }
-        else if (['button','tab','menuitem'].includes(node.role)) {
+        if (['group','list','listitem','tablist','tabpanel','status','dialog','menu','listbox'].includes(node.role)) { element.setAttribute('role', node.role); element.style.display='contents' }
+        else if (controlRoles.includes(node.role)) {
           element.style.cssText='position:absolute;opacity:0;pointer-events:none;'
           element.addEventListener('click', () => { try { app.activate(node.id); draw() } catch(error) { fail(error) } })
         } else element.style.cssText='position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);'
@@ -231,12 +233,14 @@ export function mount(app, canvas, inspect = false) {
       }
       element.id = semanticId(node.id)
       element.dataset.dekaNode = node.id
-      if (node.role === 'tab' || node.role === 'menuitem') element.setAttribute('role', node.role)
+      if (controlRoles.includes(node.role) && node.role !== 'button') element.setAttribute('role', node.role)
+      if (node.checked !== null) element.setAttribute('aria-checked', String(node.checked))
+      else element.removeAttribute('aria-checked')
       if (node.role === 'dialog') element.setAttribute('aria-modal','true')
       if (node.role === 'status') element.setAttribute('aria-live','polite')
       if (node.expanded !== null) element.setAttribute('aria-expanded', String(node.expanded))
       else element.removeAttribute('aria-expanded')
-      if (node.hasPopup) element.setAttribute('aria-haspopup', 'menu')
+      if (node.hasPopup) element.setAttribute('aria-haspopup', node.hasPopup)
       else element.removeAttribute('aria-haspopup')
       if (node.selected !== null) element.setAttribute('aria-selected', String(node.selected))
       else element.removeAttribute('aria-selected')
@@ -255,7 +259,7 @@ export function mount(app, canvas, inspect = false) {
       if (!ordered.has(container)) ordered.set(container, [])
       ordered.get(container).push(element)
       if (element.parentElement !== container) container.append(element)
-      if (['button','tab','menuitem'].includes(node.role)) {
+      if (controlRoles.includes(node.role)) {
         const box = scene.nodes.find(n=>n.id===node.id)?.rect
         if (box) {
           const bounds=canvas.getBoundingClientRect(), origin=parent.getBoundingClientRect()

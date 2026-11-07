@@ -1,5 +1,5 @@
 //! The first Rust component set, sharing the retained tree and native renderer.
-use crate::{Event, EventKind, Signal, View, component, derived, node_ref, signal};
+use crate::{Event, EventKind, NodeRef, Signal, View, component, derived, node_ref, signal};
 use std::rc::Rc;
 
 /// The theme a component uses when it is given no `theme` prop: the nearest
@@ -144,23 +144,230 @@ pub fn Input(
     #[prop(default = current_theme())] theme: Signal<Theme>,
     #[prop(default = signal(false))] disabled: Signal<bool>,
 ) -> View {
+    text_field(
+        TextField {
+            tag: "input",
+            height: 10,
+            label,
+            placeholder,
+            id,
+        },
+        value,
+        theme,
+        disabled,
+    )
+}
+
+/// A controlled multiline native editor: `Input`'s host editor (selection,
+/// IME, undo/redo, clipboard) with line breaks. `rows` sets the visible height.
+#[component]
+pub fn Textarea(
+    label: String,
+    value: Signal<String>,
+    #[prop(default)] id: String,
+    #[prop(default)] placeholder: String,
+    #[prop(default = 4)] rows: usize,
+    #[prop(default = current_theme())] theme: Signal<Theme>,
+    #[prop(default = signal(false))] disabled: Signal<bool>,
+) -> View {
+    text_field(
+        TextField {
+            tag: "textarea",
+            // One 24px line per row, plus the editor's vertical inset.
+            height: rows.clamp(1, 40) * 6 + 2,
+            label,
+            placeholder,
+            id,
+        },
+        value,
+        theme,
+        disabled,
+    )
+}
+
+struct TextField {
+    tag: &'static str,
+    /// Height in spacing units (4px).
+    height: usize,
+    label: String,
+    placeholder: String,
+    id: String,
+}
+/// The host-edited text control shared by `Input` and `Textarea`.
+fn text_field(
+    field: TextField,
+    value: Signal<String>,
+    theme: Signal<Theme>,
+    disabled: Signal<bool>,
+) -> View {
+    let height = field.height;
+    outlined(
+        identified(
+            View::element(field.tag)
+                .attr("aria-label", field.label)
+                .attr("placeholder", field.placeholder)
+                .attr("disabled", move || disabled.get().unwrap_or(true))
+                .attr("class", move || {
+                    format!(
+                        "w-full h-{height} rounded-lg {} {}",
+                        theme.get().unwrap_or_default().surface_class(),
+                        dimmed(disabled)
+                    )
+                })
+                .value(value),
+            field.id,
+        ),
+        theme,
+        String::new(),
+    )
+}
+/// A 1px ring in the muted colour around a field, so it reads on a surface
+/// as well as on the page (the renderer has no borders).
+fn outlined(field: View, theme: Signal<Theme>, extra: String) -> View {
+    View::element("div")
+        .attr("class", move || {
+            format!(
+                "w-full p-0.25 rounded-lg bg-[{}] {extra}",
+                theme.get().unwrap_or_default().tokens().muted
+            )
+        })
+        .child(field)
+}
+fn dimmed(disabled: Signal<bool>) -> &'static str {
+    if disabled.get().unwrap_or(true) {
+        "opacity-50"
+    } else {
+        "opacity-100"
+    }
+}
+
+/// Shared by `Checkbox` and `Switch`: pointer and Space toggle `checked`;
+/// Enter does not (ARIA checkbox/switch). Disabled controls ignore both.
+fn toggle(
+    role: &'static str,
+    label: String,
+    checked: Signal<bool>,
+    disabled: Signal<bool>,
+) -> View {
+    let flip = move || {
+        if !disabled.get().unwrap_or(true) {
+            checked.set(!checked.get().unwrap_or(false));
+        }
+    };
+    View::element("button")
+        .attr("role", role)
+        .attr("aria-label", label)
+        .attr("aria-checked", move || checked.get().unwrap_or(false))
+        .attr("disabled", move || disabled.get().unwrap_or(true))
+        .on_click(move |_| flip())
+        .on(EventKind::KeyDown, move |event| {
+            if matches!(event, Event::KeyDown(key) if key == " ") {
+                flip();
+            }
+        })
+}
+
+/// A labelled two-state checkbox bound to `checked`.
+#[component]
+pub fn Checkbox(
+    label: String,
+    checked: Signal<bool>,
+    #[prop(default)] id: String,
+    #[prop(default = current_theme())] theme: Signal<Theme>,
+    #[prop(default = signal(false))] disabled: Signal<bool>,
+) -> View {
+    let on = move || checked.get().unwrap_or(false);
+    let tokens = move || theme.get().unwrap_or_default().tokens();
+    // A 2px ring of the outer colour around the inner square stands in for a border.
+    let mark = View::element("div")
+        .attr("class", move || {
+            let t = tokens();
+            format!(
+                "w-5 h-5 p-0.5 rounded shrink-0 bg-[{}] transition-colors duration-120 ease-out",
+                if on() { t.accent } else { t.muted }
+            )
+        })
+        .child(
+            View::element("div")
+                .attr("class", move || {
+                    let t = tokens();
+                    format!(
+                        "w-full h-full rounded items-center justify-center bg-[{}] transition-colors duration-120 ease-out",
+                        if on() { t.accent } else { t.surface },
+                    )
+                })
+                // The checked mark is a filled square; it fades in and out
+                // (no font dependency: not every face has a check glyph).
+                .child(View::element("div").attr("class", move || {
+                    format!(
+                        "w-2 h-2 rounded bg-[{}] {} transition-opacity duration-120 ease-out",
+                        tokens().accent_foreground,
+                        if on() { "opacity-100" } else { "opacity-0" }
+                    )
+                })),
+        );
     identified(
-        View::element("input")
-            .attr("aria-label", label)
-            .attr("placeholder", placeholder)
-            .attr("disabled", move || disabled.get().unwrap_or(true))
+        toggle("checkbox", label.clone(), checked, disabled)
             .attr("class", move || {
                 format!(
-                    "w-full h-10 rounded-lg {} {}",
+                    "px-2 py-2 gap-3 items-center rounded-lg {} {}",
                     theme.get().unwrap_or_default().surface_class(),
-                    if disabled.get().unwrap_or(true) {
-                        "opacity-50"
-                    } else {
-                        "opacity-100"
-                    }
+                    dimmed(disabled)
                 )
             })
-            .value(value),
+            .child(mark)
+            .child(label),
+        id,
+    )
+}
+
+/// An on/off switch bound to `checked`. The thumb slides and the track
+/// recolours through the renderer's animator; reduced motion snaps.
+#[component]
+pub fn Switch(
+    label: String,
+    checked: Signal<bool>,
+    #[prop(default)] id: String,
+    #[prop(default = current_theme())] theme: Signal<Theme>,
+    #[prop(default = signal(false))] disabled: Signal<bool>,
+) -> View {
+    let on = move || checked.get().unwrap_or(false);
+    let tokens = move || theme.get().unwrap_or_default().tokens();
+    let track = View::element("div")
+        .attr("class", move || {
+            let t = tokens();
+            format!(
+                "w-11 h-6 p-0.5 rounded-lg shrink-0 flex-row bg-[{}] transition-colors duration-160 ease-out",
+                if on() { t.accent } else { t.muted }
+            )
+        })
+        .child(View::element("div").attr("class", move || {
+            let t = tokens();
+            format!(
+                "w-5 h-5 rounded-lg bg-[{}] {} transition-transform duration-160 ease-out",
+                if on() {
+                    t.accent_foreground
+                } else {
+                    t.surface
+                },
+                if on() {
+                    "translate-x-5"
+                } else {
+                    "translate-x-0"
+                }
+            )
+        }));
+    identified(
+        toggle("switch", label.clone(), checked, disabled)
+            .attr("class", move || {
+                format!(
+                    "w-full px-2 py-2 gap-3 items-center justify-between rounded-lg {} {}",
+                    theme.get().unwrap_or_default().surface_class(),
+                    dimmed(disabled)
+                )
+            })
+            .child(label)
+            .child(track),
         id,
     )
 }
@@ -354,17 +561,12 @@ pub fn Tabs(
                         .filter(|(_, item)| !item.disabled)
                         .map(|(i, _)| i)
                         .collect();
-                    let Some(position) = enabled.iter().position(|i| *i == index) else {
-                        return;
+                    let next = if matches!(key.as_str(), "Enter" | " ") {
+                        enabled.contains(&index).then_some(index)
+                    } else {
+                        roving(&enabled, index, &key, "ArrowLeft", "ArrowRight")
                     };
-                    let next = match key.as_str() {
-                        "ArrowRight" => enabled[(position + 1) % enabled.len()],
-                        "ArrowLeft" => enabled[(position + enabled.len() - 1) % enabled.len()],
-                        "Home" => enabled[0],
-                        "End" => *enabled.last().unwrap(),
-                        "Enter" | " " => index,
-                        _ => return,
-                    };
+                    let Some(next) = next else { return };
                     selected.set(key_items[next].key.clone());
                     if let Some(node) = key_refs[next].get().and_then(|node| node.as_element()) {
                         // Attached refs are same-session handles. Host validates
@@ -563,9 +765,7 @@ pub fn Menu(
         let refs = refs.clone();
         Rc::new(move |index| {
             active.set(index);
-            if let Err(error) = refs[index].focus() {
-                eprintln!("deka menu focus: {error}");
-            }
+            request_focus(&refs[index], "menu");
         })
     };
     let focus_trigger: Rc<dyn Fn()> = {
@@ -629,23 +829,17 @@ pub fn Menu(
                                     dismiss();
                                     return;
                                 }
-                                let Some(position) = enabled.iter().position(|i| *i == index)
-                                else {
-                                    return;
-                                };
-                                let next = match key.as_str() {
-                                    "ArrowDown" => enabled[(position + 1) % enabled.len()],
-                                    "ArrowUp" => {
-                                        enabled[(position + enabled.len() - 1) % enabled.len()]
-                                    }
-                                    "Home" => enabled[0],
-                                    "End" => *enabled.last().unwrap(),
-                                    "Enter" | " " => {
+                                if matches!(key.as_str(), "Enter" | " ") {
+                                    if enabled.contains(&index) {
                                         key_action();
                                         key_close();
-                                        return;
                                     }
-                                    _ => return,
+                                    return;
+                                }
+                                let Some(next) =
+                                    roving(&enabled, index, &key, "ArrowUp", "ArrowDown")
+                                else {
+                                    return;
                                 };
                                 focus(next);
                             })
@@ -723,4 +917,299 @@ pub fn Menu(
                 .child(label),
         )
         .child(menu)
+}
+
+/// The enabled index a roving-focus key moves to from `index`: `back` and
+/// `forward` wrap, Home/End jump. Shared by Tabs, Menu and Select.
+fn roving(enabled: &[usize], index: usize, key: &str, back: &str, forward: &str) -> Option<usize> {
+    let position = enabled.iter().position(|i| *i == index)?;
+    Some(match key {
+        _ if key == forward => enabled[(position + 1) % enabled.len()],
+        _ if key == back => enabled[(position + enabled.len() - 1) % enabled.len()],
+        "Home" => enabled[0],
+        "End" => *enabled.last()?,
+        _ => return None,
+    })
+}
+/// Request host focus for a ref, after the current event's tree edits mount.
+fn request_focus(reference: &NodeRef, control: &str) {
+    if let Err(error) = reference.focus() {
+        eprintln!("deka {control} focus: {error}");
+    }
+}
+/// Type-ahead: the next enabled option after `from` whose label starts with
+/// the typed character, wrapping. `None` for keys that are not one character.
+fn type_ahead(
+    options: &[ListItem],
+    enabled: &[usize],
+    from: Option<usize>,
+    key: &str,
+) -> Option<usize> {
+    let mut chars = key.chars();
+    let typed = chars.next().filter(|c| !c.is_whitespace())?;
+    if chars.next().is_some() {
+        return None;
+    }
+    let start = from
+        .and_then(|from| enabled.iter().position(|i| *i == from))
+        .map_or(0, |position| position + 1);
+    (0..enabled.len())
+        .map(|offset| enabled[(start + offset) % enabled.len()])
+        .find(|index| {
+            options[*index]
+                .label
+                .chars()
+                .next()
+                .is_some_and(|first| first.to_lowercase().eq(typed.to_lowercase()))
+        })
+}
+
+/// A single choice from `options`. The trigger (`combobox`) opens a popup
+/// `listbox` of `option`s: Up/Down wrap, Home/End, Enter/Space choose, Escape
+/// closes, a typed character jumps to the next matching option. Choosing or
+/// closing returns focus to the trigger. Keys must be unique and nonempty.
+#[component]
+pub fn Select(
+    id: String,
+    label: String,
+    options: Vec<ListItem>,
+    selected: Signal<Option<String>>,
+    #[prop(default = String::from("Choose…"))] placeholder: String,
+    #[prop(default = current_theme())] theme: Signal<Theme>,
+    #[prop(default = signal(false))] disabled: Signal<bool>,
+) -> View {
+    let mut unique = std::collections::BTreeSet::new();
+    if id.is_empty()
+        || options
+            .iter()
+            .any(|item| item.key.is_empty() || !unique.insert(item.key.clone()))
+    {
+        return View::error("Select requires a nonempty id and unique nonempty keys");
+    }
+    let open = signal(false);
+    let active = signal(0usize);
+    let trigger = node_ref();
+    let list_id = format!("{id}-options");
+    let refs = Rc::new(options.iter().map(|_| node_ref()).collect::<Vec<_>>());
+    let options = Rc::new(options);
+    let enabled = Rc::new(
+        options
+            .iter()
+            .enumerate()
+            .filter_map(|(i, item)| (!item.disabled).then_some(i))
+            .collect::<Vec<_>>(),
+    );
+    let chosen = {
+        let options = options.clone();
+        move || {
+            let key = selected.get().unwrap_or_default()?;
+            options.iter().position(|item| item.key == key)
+        }
+    };
+    let focus_option: Rc<dyn Fn(usize)> = {
+        let refs = refs.clone();
+        Rc::new(move |index| {
+            active.set(index);
+            request_focus(&refs[index], "select");
+        })
+    };
+    let close: Rc<dyn Fn()> = {
+        let trigger = trigger.clone();
+        Rc::new(move || {
+            open.set(false);
+            request_focus(&trigger, "select");
+        })
+    };
+    let choose: Rc<dyn Fn(usize)> = {
+        let options = options.clone();
+        let close = close.clone();
+        Rc::new(move |index| {
+            selected.set(Some(options[index].key.clone()));
+            close();
+        })
+    };
+    // Opens on `target`, else the chosen option, else the first enabled one.
+    let show: Rc<dyn Fn(Option<usize>)> = {
+        let enabled = enabled.clone();
+        let focus_option = focus_option.clone();
+        let chosen = chosen.clone();
+        Rc::new(move |target| {
+            let start = target
+                .or_else(|| chosen().filter(|index| enabled.contains(index)))
+                .or_else(|| enabled.first().copied());
+            open.set(true);
+            if let Some(index) = start {
+                focus_option(index);
+            }
+        })
+    };
+    let popup = View::dynamic({
+        let options = options.clone();
+        let enabled = enabled.clone();
+        let list_id = list_id.clone();
+        let label = label.clone();
+        let close = close.clone();
+        move || {
+            open.get().unwrap_or(false).then(|| {
+                let rows =
+                    options
+                        .iter()
+                        .enumerate()
+                        .map(|(index, item)| {
+                            let key = item.key.clone();
+                            let marked = key.clone();
+                            let click = choose.clone();
+                            let pick = choose.clone();
+                            let dismiss = close.clone();
+                            let move_to = focus_option.clone();
+                            let enabled = enabled.clone();
+                            let options = options.clone();
+                            View::element("button")
+                                .attr("role", "option")
+                                .attr("aria-label", item.label.clone())
+                                .attr("aria-selected", move || {
+                                    selected.get().unwrap_or_default().as_deref() == Some(&key)
+                                })
+                                .attr("disabled", item.disabled)
+                                .attr("tabIndex", move || {
+                                    if active.get().unwrap_or_default() == index {
+                                        0
+                                    } else {
+                                        -1
+                                    }
+                                })
+                                .attr("class", move || {
+                                    format!(
+                                        "w-full px-3 py-2 gap-2 items-center rounded-lg {}",
+                                        theme.get().unwrap_or_default().action_class(
+                                            active.get().unwrap_or_default() == index
+                                        )
+                                    )
+                                })
+                                .node_ref(refs[index].clone())
+                                .on_click(move |_| click(index))
+                                .on(EventKind::KeyDown, move |event| {
+                                    let Event::KeyDown(key) = event else { return };
+                                    match key.as_str() {
+                                        "Escape" => dismiss(),
+                                        "Enter" | " " => {
+                                            if enabled.contains(&index) {
+                                                pick(index);
+                                            }
+                                        }
+                                        _ => {
+                                            if let Some(next) = roving(
+                                                &enabled,
+                                                index,
+                                                &key,
+                                                "ArrowUp",
+                                                "ArrowDown",
+                                            )
+                                            .or_else(|| {
+                                                type_ahead(&options, &enabled, Some(index), &key)
+                                            }) {
+                                                move_to(next);
+                                            }
+                                        }
+                                    }
+                                })
+                                // A dot marks the chosen option, in the row's contrast colour.
+                                .child(View::element("div").attr("class", move || {
+                                    let t = theme.get().unwrap_or_default().tokens();
+                                    let active = active.get().unwrap_or_default() == index;
+                                    let chosen = selected.get().unwrap_or_default().as_deref()
+                                        == Some(&marked);
+                                    let color = match (chosen, active) {
+                                        (true, true) => t.accent_foreground,
+                                        (true, false) | (false, true) => t.accent,
+                                        (false, false) => t.surface,
+                                    };
+                                    format!("w-2 h-2 rounded shrink-0 bg-[{color}]")
+                                }))
+                                .child(item.label.clone())
+                        })
+                        .collect::<Vec<_>>();
+                outlined(
+                    View::element("div")
+                        .attr("id", list_id.clone())
+                        .attr("role", "listbox")
+                        .attr("aria-label", label.clone())
+                        .attr("class", move || {
+                            format!(
+                                "p-1 gap-1 rounded-lg {}",
+                                theme.get().unwrap_or_default().surface_class(),
+                            )
+                        })
+                        .child(rows),
+                    theme,
+                    // The renderer's presence motion for the whole popup.
+                    [MotionPreset::Enter.classes(), MotionPreset::Exit.classes()].join(" "),
+                )
+            })
+        }
+    });
+    let shown = {
+        let options = options.clone();
+        let chosen = chosen.clone();
+        move || chosen().map_or_else(|| placeholder.clone(), |index| options[index].label.clone())
+    };
+    let value = shown.clone();
+    let click_show = show.clone();
+    let click_close = close.clone();
+    let key_close = close;
+    View::element("div")
+        .attr("id", id)
+        .attr("class", "gap-2")
+        .child(outlined(
+            View::element("button")
+                .attr("role", "combobox")
+                .attr("aria-label", label)
+                .attr("aria-haspopup", "listbox")
+                .attr("aria-controls", list_id)
+                .attr("aria-expanded", move || open.get().unwrap_or(false))
+                .attr("value", move || value())
+                .attr("disabled", move || disabled.get().unwrap_or(true))
+                .attr("class", move || {
+                    format!(
+                        "w-full h-10 px-3 items-center justify-between rounded-lg {} {}",
+                        theme.get().unwrap_or_default().surface_class(),
+                        dimmed(disabled)
+                    )
+                })
+                .node_ref(trigger)
+                .on_click(move |_| {
+                    if open.get().unwrap_or(false) {
+                        click_close();
+                    } else {
+                        click_show(None);
+                    }
+                })
+                .on(EventKind::KeyDown, move |event| {
+                    let Event::KeyDown(key) = event else { return };
+                    match key.as_str() {
+                        "ArrowDown" | "Enter" | " " => show(None),
+                        "ArrowUp" => show(chosen().or_else(|| enabled.last().copied())),
+                        "Escape" => key_close(),
+                        _ => {
+                            if let Some(index) = type_ahead(&options, &enabled, chosen(), &key) {
+                                show(Some(index));
+                            }
+                        }
+                    }
+                })
+                .child(View::element("span").child(View::live_text(shown)))
+                .child(
+                    View::element("span")
+                        .attr("class", move || {
+                            format!(
+                                "text-sm text-[{}]",
+                                theme.get().unwrap_or_default().tokens().muted
+                            )
+                        })
+                        .child("▼"),
+                ),
+            theme,
+            String::new(),
+        ))
+        .child(popup)
 }
