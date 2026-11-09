@@ -2,7 +2,7 @@
 name = "deka-ui"
 version = "0.1.0"
 edition = "2024"
-license = "Apache-2.0"
+license = "MIT"
 description = "A UI framework for Rust: components as functions, signals, and a view! macro. Native desktop apps and the browser from one codebase."
 repository = "https://github.com/dekaruntime/deka"
 homepage = "https://deka.gg"
