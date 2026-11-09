@@ -60,3 +60,7 @@ Links are stored in the consumer's developer-only `.deka/links.json` (keep
 bundling, a local link takes precedence over the installed copy in `ds_modules`; `deka unlink` removes only that
 metadata and never deletes the package working tree. The linked package must
 declare a scoped `name` such as `@scope/my-package` in its `deka.json`.
+
+## License
+
+[MIT](LICENSE)

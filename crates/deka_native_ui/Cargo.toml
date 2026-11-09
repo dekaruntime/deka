@@ -2,7 +2,7 @@
 name = "deka-ui-native"
 version = "0.1.0"
 edition = "2024"
-license = "Apache-2.0"
+license = "MIT"
 description = "Internal part of deka-ui: the native desktop window and GPU renderer. Use the deka-ui crate."
 repository = "https://github.com/dekaruntime/deka"
 homepage = "https://deka.gg"
