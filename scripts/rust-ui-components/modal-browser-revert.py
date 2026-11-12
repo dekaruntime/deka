@@ -13,6 +13,10 @@ CASES = [
     ('modal-key-target',
      ' || event.target !== event.currentTarget', '',
      'Space closes the focused modal close button'),
+    ('checked-state-dom',
+     "if (node.checked !== null) element.setAttribute('aria-checked', String(node.checked))",
+     "if (false) element.setAttribute('aria-checked', String(node.checked))",
+     'switch exposes its checked state'),
 ]
 
 

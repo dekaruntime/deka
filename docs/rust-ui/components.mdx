@@ -1,7 +1,8 @@
 # Components
 
-The Rust UI set includes `Button`, `Input`, keyed `List`, horizontal `Tabs`,
-`Badge`, `Toast`, modal `Dialog` and `Menu`. Import them from `deka_ui::components`; author them with `view!` and
+The Rust UI set includes `Button`, `Input`, `Textarea`, `Checkbox`, `Switch`,
+`Select`, keyed `List`, horizontal `Tabs`, `Badge`, `Toast`, modal `Dialog` and
+`Menu`. Import them from `deka_ui::components`; author them with `view!` and
 `#[component]`, alongside ordinary views and signals.
 
 ```rust
@@ -42,7 +43,8 @@ not only themes: the nearest provided `T` wins. Read context while constructing
 instead.
 
 `Theme::tokens()` exposes semantic
-background, surface, foreground, muted, accent and accent-foreground colours;
+background, surface, foreground, muted, border (field hairlines), accent and
+accent-foreground colours;
 `page_class()` and `surface_class()` apply them to ordinary views. The palette
 matches zega.dev's warm surfaces and green accents.
 
@@ -60,6 +62,9 @@ Button requires a visible `label` and an `on_press` callback: a plain closure
 (`on_press={move || count.set(0)}`) or an `Rc<dyn Fn()>` you already share. Input
 requires a `label` and `Signal<String>` `value`. Both accept optional `id`, a
 `theme` override, and a `Signal<bool>` `disabled`. Input also accepts a placeholder.
+Button takes an optional `variant`: `ButtonVariant::Primary` (the default, accent
+fill) or `ButtonVariant::Secondary` (surface fill and foreground text, like an
+inactive tab) for the less important action, e.g. Cancel next to Save.
 Labels are exposed through the retained accessibility tree. Disabled controls
 are skipped by keyboard focus and platform actions.
 
@@ -68,6 +73,76 @@ Shift-selection, IME composition, undo/redo, and platform copy/cut/paste shortcu
 The native window uses its platform clipboard; the browser uses its native text
 field. Clipboard failures use the app error sink. A missing platform clipboard
 is reported rather than replaced with an unrelated service.
+
+`Textarea` is the multiline counterpart of Input on the same host editor, with
+the same props plus `rows` (default 4), which sets its height to that many
+24px lines. Enter inserts a line break. It has `textarea` semantics
+(AccessKit `MultilineTextInput`); in the browser it is a native `<textarea>`.
+
+Input, Textarea and Select's trigger draw a 1px outline in the theme's `border`
+token, so they read on a surface (a tab panel, a dialog) as well as on the page.
+They share the same inner padding (12px sides, 10px top and bottom), so their
+text lines up. The host editor insets its text by the control's padding: a
+`p-*` class on an `input` or `textarea` moves the text (default 4px).
+
+## Checkbox and Switch
+
+```rust
+use deka_ui::{components::{Checkbox, Switch}, prelude::*};
+
+#[component]
+fn Notifications() -> View {
+    let email = signal(true);
+    let usage = signal(false);
+    view! {<view class="gap-2">
+        <Switch label="Email updates" checked={email}/>
+        <Checkbox label="Send usage data" checked={usage}/>
+    </view>}
+}
+```
+
+Both take a visible `label`, a `Signal<bool>` `checked`, and optional `id`,
+`theme` override and `Signal<bool>` `disabled`. Pointer activation and Space
+toggle `checked`; Enter does not, as for platform checkboxes and switches.
+Setting the signal updates the control. The label is the control's accessible
+name; the role is `checkbox` or `switch` and the checked state is exposed to
+AccessKit (`Toggled`) and as `aria-checked` in the browser. Disabled controls
+neither toggle nor take focus.
+
+The checkbox fills with the accent colour and fades in its mark. The switch's
+thumb slides and its track recolours through the shared animator; with reduced
+motion both snap.
+
+## Select
+
+```rust
+use deka_ui::{components::{ListItem, Select}, prelude::*};
+
+#[component]
+fn Language() -> View {
+    let language = signal(Some("en".to_owned()));
+    view! {<Select id="language" label="Language" selected={language}
+        options={vec![ListItem::new("en", "English"), ListItem::new("fr", "Français")]}/>}
+}
+```
+
+Select takes a unique nonempty `id`, a `label`, a fixed `Vec<ListItem>` of
+options (the same item type as List; set `disabled` to skip one) and a
+`Signal<Option<String>>` `selected` key. Optional: `placeholder` (shown while
+nothing is selected, default `Choose…`), `theme` and `disabled`. Keys must be
+unique and nonempty.
+
+The trigger opens a popup listbox with pointer, Enter, Space or Down, focused on
+the selected option (else the first enabled one); Up opens on the selected or
+last option. In the list, Up/Down wrap and skip disabled options, Home/End jump,
+and typing a character moves to the next option whose label starts with it
+(typing on the closed trigger opens on that match). Enter, Space or pointer
+choose an option, close the list and return focus to the trigger; Escape closes
+without choosing. An accent dot marks the selected option; the focus ring marks
+the option keyboard focus is on (no extra fill). The trigger has `combobox`
+semantics with the selected label as its value, expanded state and a `listbox`
+popup; the list has `listbox` and `option` semantics with selected state. Like
+Menu, the list mounts in the layout flow below its trigger.
 
 ## Keyed List
 
@@ -131,7 +206,7 @@ focusability and hidden/disabled ancestry.
 
 ## Showcase
 
-The eight examples live at `crates/deka_ui/examples/showcase/`. They supply the
+The nine examples live at `crates/deka_ui/examples/showcase/`. They supply the
 compiled tour's source manifest, renderer histories and themed constructors.
 The existing 27 DekaScript parity lessons retain their unchanged reference gate.
 Call the tour's `start` with `component-button-light`, `component-input-dark`,
@@ -150,6 +225,19 @@ Offscreen screenshots use the production native GPU renderer:
 | Toast | ![Toast in light theme](assets/toast-light.png) | ![Toast in dark theme](assets/toast-dark.png) |
 | Dialog | ![Dialog in light theme](assets/dialog-light.png) | ![Dialog in dark theme](assets/dialog-dark.png) |
 | Menu | ![Menu in light theme](assets/menu-light.png) | ![Menu in dark theme](assets/menu-dark.png) |
+
+`settings.rs` (`component-settings-light` / `-dark`) is a whole screen built
+from these controls: account name and bio (Input, Textarea), notification
+switches, theme and language (Select) and a usage-data checkbox, in Tabs, with
+Save (applies the theme choice) and Cancel (restores the last saved values).
+Run it on the desktop with `cargo run -p deka-ui --example showcase-settings
+--features desktop`.
+
+| Settings | Light | Dark |
+| --- | --- | --- |
+| Account | ![Settings account section in light theme](assets/settings-light.png) | ![Settings account section in dark theme](assets/settings-dark.png) |
+| Notifications | ![Settings notifications in light theme](assets/settings-notifications-light.png) | ![Settings notifications in dark theme](assets/settings-notifications-dark.png) |
+| Preferences | ![Settings preferences with the theme list open, light](assets/settings-preferences-light.png) | ![Settings preferences with the theme list open, dark](assets/settings-preferences-dark.png) |
 
 
 ## Badge and Toast

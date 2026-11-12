@@ -425,6 +425,8 @@ mod showcase_badge;
 mod showcase_dialog;
 #[path = "../examples/showcase/menu.rs"]
 mod showcase_menu;
+#[path = "../examples/showcase/settings.rs"]
+mod showcase_settings;
 #[path = "../examples/showcase/toast.rs"]
 mod showcase_toast;
 
@@ -518,6 +520,17 @@ pub static SHOWCASES: &[Showcase] = &[
         source: include_str!("../examples/showcase/menu.rs"),
         app: |theme| {
             crate::UiApp::new(|| crate::view! {<showcase_menu::App theme={crate::signal(theme)}/>})
+        },
+    },
+    Showcase {
+        id: "settings",
+        title: "Settings page",
+        path: "crates/deka_ui/examples/showcase/settings.rs",
+        source: include_str!("../examples/showcase/settings.rs"),
+        app: |theme| {
+            crate::UiApp::new(
+                || crate::view! {<showcase_settings::App theme={crate::signal(theme)}/>},
+            )
         },
     },
 ];

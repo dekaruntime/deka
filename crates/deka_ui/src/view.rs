@@ -1496,17 +1496,13 @@ impl Application for UiApp {
         ) {
             let tag = node.tag_name();
             let clickable = node.has_click_handler();
-            let role = match node.attribute("role").as_deref() {
-                Some("list") => SemanticRole::List,
-                Some("listitem") => SemanticRole::ListItem,
-                Some("tablist") => SemanticRole::TabList,
-                Some("tab") => SemanticRole::Tab,
-                Some("tabpanel") => SemanticRole::TabPanel,
-                Some("status") => SemanticRole::Status,
-                Some("dialog") => SemanticRole::Dialog,
-                Some("menu") => SemanticRole::Menu,
-                Some("menuitem") => SemanticRole::MenuItem,
-                _ => match tag.as_deref() {
+            let role = match node
+                .attribute("role")
+                .as_deref()
+                .and_then(SemanticRole::from_attribute)
+            {
+                Some(role) => role,
+                None => match tag.as_deref() {
                     Some("button") => SemanticRole::Button,
                     Some("input") => SemanticRole::TextInput,
                     Some("textarea") => SemanticRole::MultilineTextInput,
@@ -1556,10 +1552,14 @@ impl Application for UiApp {
                 selected: node.attribute("aria-selected").map(|v| v == "true"),
                 controls: node.attribute("aria-controls"),
                 expanded: node.attribute("aria-expanded").map(|v| v == "true"),
-                has_popup: node.attribute("aria-haspopup").as_deref() == Some("menu"),
+                has_popup: node
+                    .attribute("aria-haspopup")
+                    .as_deref()
+                    .and_then(deka_native_ui::SemanticPopup::parse),
+                checked: node.attribute("aria-checked").map(|v| v == "true"),
             });
-            // A button's descendant text supplies its accessible name.
-            if !matches!(role, SemanticRole::Button | SemanticRole::Tab) {
+            // A control's descendant text supplies its accessible name.
+            if !role.names_from_content() {
                 for child in node.all_children() {
                     visit(&child, Some(id.clone()), hidden, disabled, output);
                 }
@@ -1696,6 +1696,10 @@ impl Application for UiApp {
                     color
                 },
                 multiline: node.tag_name().as_deref() == Some("textarea"),
+                inset: {
+                    let padding = node.0.borrow().style.padding;
+                    (padding.left, padding.top)
+                },
             })
             .collect()
     }

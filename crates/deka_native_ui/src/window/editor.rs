@@ -22,6 +22,7 @@ pub(super) struct Editor {
     pub(super) rect: Rect,
     pub(super) clip: Rect,
     pub(super) origin: (f32, f32),
+    inset: (f32, f32),
     scroll: (f32, f32),
     pub(super) published: String,
     observed: String,
@@ -77,6 +78,7 @@ impl Editor {
             rect: Rect::default(),
             clip: Rect::default(),
             origin: (0., 0.),
+            inset: (4., 4.),
             scroll: (0., 0.),
             published: value.into(),
             observed: value.into(),
@@ -163,14 +165,19 @@ impl Editor {
             self.published = value.into();
         }
     }
-    pub(super) fn place(&mut self, rect: Rect, clip: Rect) {
+    /// Wrap width of a multiline editor: the control less its side insets.
+    pub(super) fn wrap_width(&self) -> Option<f32> {
+        self.multiline
+            .then_some((self.rect.width - 2. * self.inset.0).max(1.))
+    }
+    pub(super) fn place(&mut self, rect: Rect, clip: Rect, inset: (f32, f32)) {
         self.rect = rect;
+        self.inset = inset;
         self.clip = rect.intersection(clip).unwrap_or_default();
-        self.text
-            .set_width(self.multiline.then_some((rect.width - 8.).max(1.)));
+        self.text.set_width(self.wrap_width());
         self.text.refresh_layout(&mut self.fonts, &mut self.layouts);
         let caret = self.text.ime_cursor_area();
-        let visible = (rect.width - 8., rect.height - 8.);
+        let visible = (rect.width - 2. * inset.0, rect.height - 2. * inset.1);
         if caret.x1 as f32 - self.scroll.0 > visible.0 {
             self.scroll.0 = (caret.x1 as f32 - visible.0).max(0.);
         }
@@ -183,7 +190,10 @@ impl Editor {
         if (caret.y0 as f32) < self.scroll.1 {
             self.scroll.1 = caret.y0 as f32;
         }
-        self.origin = (rect.x + 4. - self.scroll.0, rect.y + 4. - self.scroll.1);
+        self.origin = (
+            rect.x + inset.0 - self.scroll.0,
+            rect.y + inset.1 - self.scroll.1,
+        );
     }
     pub(super) fn point(&mut self, x: f32, y: f32, extend: bool) {
         let mut d = self.text.driver(&mut self.fonts, &mut self.layouts);

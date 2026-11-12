@@ -239,3 +239,8 @@ required-features = ["desktop"]
 name = "showcase-menu"
 path = "examples/showcase/menu.rs"
 required-features = ["desktop"]
+
+[[example]]
+name = "showcase-settings"
+path = "examples/showcase/settings.rs"
+required-features = ["desktop"]

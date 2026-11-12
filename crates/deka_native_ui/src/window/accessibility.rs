@@ -113,6 +113,11 @@ impl Projection {
                 SemanticRole::Dialog => Role::Dialog,
                 SemanticRole::Menu => Role::Menu,
                 SemanticRole::MenuItem => Role::MenuItem,
+                SemanticRole::Checkbox => Role::CheckBox,
+                SemanticRole::Switch => Role::Switch,
+                SemanticRole::ComboBox => Role::ComboBox,
+                SemanticRole::ListBox => Role::ListBox,
+                SemanticRole::ListBoxOption => Role::ListBoxOption,
             });
             if !item.name.is_empty() {
                 node.set_label(item.name.clone());
@@ -132,8 +137,21 @@ impl Projection {
             if let Some(expanded) = item.expanded {
                 node.set_expanded(expanded);
             }
-            if item.has_popup {
-                node.set_has_popup(accesskit::HasPopup::Menu);
+            if let Some(popup) = item.has_popup {
+                node.set_has_popup(match popup {
+                    crate::SemanticPopup::Menu => accesskit::HasPopup::Menu,
+                    crate::SemanticPopup::Listbox => accesskit::HasPopup::Listbox,
+                });
+            }
+            if let Some(checked) = item.checked {
+                node.set_toggled(if checked {
+                    accesskit::Toggled::True
+                } else {
+                    accesskit::Toggled::False
+                });
+            }
+            if item.role == SemanticRole::ComboBox && !item.value.is_empty() {
+                node.set_value(item.value.clone());
             }
             if let Some(selected) = item.selected {
                 node.set_selected(selected);
@@ -202,7 +220,8 @@ mod tests {
             selected: None,
             controls: None,
             expanded: None,
-            has_popup: false,
+            has_popup: None,
+            checked: None,
         };
         let first = projection.tree(&[item], &Scene::default(), Some("removed"), 1.);
         let removed = first.focus;

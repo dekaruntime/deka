@@ -75,6 +75,42 @@ fn button_pointer_keyboard_focus_signal_and_disabled_ingress() {
 }
 
 #[test]
+fn button_secondary_variant_uses_surface_and_primary_stays_the_default() {
+    let mut state = None;
+    let app = UiApp::new(|| {
+        let theme = signal(Theme::Light);
+        let presses = signal(0);
+        state = Some((theme, presses));
+        provide_context(theme, || {
+            view! {<view class="p-4 gap-3">
+                <Button label="Save" on_press={||{}}/>
+                <Button label="Cancel" variant={ButtonVariant::Secondary} on_press={move || presses.update(|n| *n += 1).unwrap()}/>
+            </view>}
+        })
+    });
+    let (theme, presses) = state.unwrap();
+    for current in [Theme::Light, Theme::Dark] {
+        theme.set(current);
+        let t = current.tokens();
+        let primary = class_of(&app, Some("Save"));
+        let secondary = class_of(&app, Some("Cancel"));
+        assert!(primary.contains(&format!("bg-[{}] text-[{}]", t.accent, t.accent_foreground)));
+        // Styled like an inactive tab: surface fill, foreground text.
+        assert!(
+            secondary.contains(&format!("bg-[{}] text-[{}]", t.surface, t.foreground)),
+            "{secondary}"
+        );
+        assert!(!secondary.contains(t.accent));
+    }
+    // Same behaviour as Primary.
+    let mut browser = BrowserApp::new(app);
+    frame(&mut browser);
+    click(&mut browser, "Cancel");
+    assert!(browser.key("Enter", false));
+    assert_eq!(presses.get().unwrap(), 2);
+}
+
+#[test]
 fn input_pointer_two_way_signal_programmatic_updates_and_focus_order() {
     let mut value = None;
     let app = UiApp::new(|| {
@@ -833,4 +869,312 @@ fn modal_ignores_explicit_background_focus_request_and_enters_content() {
     frame(&mut browser);
     assert!(state.unwrap().get().unwrap());
     assert_eq!(browser.focus(), Some(id(&browser, "Inside")));
+}
+
+fn node(app: &BrowserApp, name: &str) -> Value {
+    semantics(app)
+        .into_iter()
+        .find(|n| n["name"] == name)
+        .unwrap_or_else(|| panic!("no semantic node named {name}"))
+}
+fn rect(app: &mut BrowserApp, name: &str) -> Value {
+    let target = id(app, name);
+    frame(app)["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["id"] == target)
+        .unwrap()["rect"]
+        .clone()
+}
+
+/// The shared Checkbox/Switch contract: pointer and Space toggle the signal,
+/// Enter does not, the role and checked state are in the accessibility tree,
+/// the label names the control, the provided theme reaches it, and disabled
+/// controls neither toggle nor take focus.
+fn toggle_contract(role: &str, label: &str, control: fn(Signal<bool>, Signal<bool>) -> View) {
+    let mut state = None;
+    let app = UiApp::new(|| {
+        let checked = signal(false);
+        let disabled = signal(false);
+        state = Some((checked, disabled));
+        provide_context(signal(Theme::Dark), || {
+            view! {<view class="p-4 gap-3">
+                {control(checked, disabled)}
+                <Input label="Next field" value={signal(String::new())}/>
+            </view>}
+        })
+    });
+    let (checked, disabled) = state.unwrap();
+    assert_eq!(themed(&class_of(&app, Some(label))), Theme::Dark);
+    let mut browser = BrowserApp::new(app);
+    frame(&mut browser);
+    let target = id(&browser, label);
+    assert_eq!(node(&browser, label)["role"], role);
+    assert_eq!(node(&browser, label)["checked"], false);
+    // The label text names the control; it is not a separate text node.
+    assert!(
+        !semantics(&browser)
+            .iter()
+            .any(|n| n["role"] == "text" && n["name"] == label)
+    );
+    click(&mut browser, label);
+    assert!(checked.get().unwrap());
+    assert_eq!(node(&browser, label)["checked"], true);
+    assert_eq!(browser.focus(), Some(target.clone()));
+    assert!(browser.key(" ", false));
+    assert!(!checked.get().unwrap(), "Space toggles");
+    assert_eq!(node(&browser, label)["checked"], false);
+    browser.key("Enter", false);
+    assert!(!checked.get().unwrap(), "Enter does not toggle");
+    checked.set(true);
+    assert_eq!(node(&browser, label)["checked"], true);
+    assert!(browser.key("Tab", false));
+    assert_eq!(browser.focus(), Some(id(&browser, "Next field")));
+    disabled.set(true);
+    assert_eq!(node(&browser, label)["disabled"], true);
+    assert!(!browser.activate(&target));
+    browser.key_to(&target, " ");
+    assert!(checked.get().unwrap(), "disabled controls do not toggle");
+    browser.blur();
+    assert!(browser.key("Tab", false));
+    assert_eq!(browser.focus(), Some(id(&browser, "Next field")));
+}
+
+#[test]
+fn checkbox_pointer_space_toggle_checked_state_mark_and_disabled() {
+    toggle_contract("checkbox", "Send usage data", |checked, disabled| {
+        view! {<Checkbox label="Send usage data" checked={checked} disabled={disabled}/>}
+    });
+    // The check mark is visible only while checked.
+    let mut state = None;
+    let app = UiApp::new(|| {
+        let checked = signal(false);
+        state = Some(checked);
+        view! {<view><Checkbox label="Remember me" checked={checked}/></view>}
+    });
+    // view > checkbox > box > inner > mark
+    let mark =
+        |app: &UiApp| app.tree().snapshot().children[0].children[0].children[0].children[0].clone();
+    assert_eq!(mark(&app).style.opacity, 0.);
+    state.unwrap().set(true);
+    assert_eq!(mark(&app).style.opacity, 1.);
+}
+
+#[test]
+fn switch_pointer_space_toggle_role_and_thumb_motion_respects_reduced_motion() {
+    use deka_native_ui::animation::Animator;
+    toggle_contract("switch", "Email updates", |checked, disabled| {
+        view! {<Switch label="Email updates" checked={checked} disabled={disabled}/>}
+    });
+    let mut state = None;
+    let app = UiApp::new(|| {
+        let checked = signal(false);
+        state = Some(checked);
+        view! {<view><Switch label="Email updates" checked={checked}/></view>}
+    });
+    // view > switch > [label, track > thumb]
+    let thumb = |root: &deka_native_ui::Node| root.children[0].children[1].children[0].clone();
+    let track = |root: &deka_native_ui::Node| root.children[0].children[1].clone();
+    let off = app.tree().snapshot();
+    let mut normal = Animator::default();
+    let mut reduced = Animator::default();
+    assert_eq!(
+        thumb(&normal.sample(&off, 0., false).0).style.translate_x,
+        0.
+    );
+    reduced.sample(&off, 0., true);
+    state.unwrap().set(true);
+    let on = app.tree().snapshot();
+    let travel = thumb(&on).style.translate_x;
+    assert_eq!(travel, 20.);
+    assert_ne!(track(&on).style.background, track(&off).style.background);
+    normal.sample(&on, 100., false);
+    let (mid, moving) = normal.sample(&on, 180., false);
+    assert!(moving, "the thumb slides");
+    let x = thumb(&mid).style.translate_x;
+    assert!(x > 0. && x < travel, "mid-slide position {x}");
+    assert_ne!(track(&mid).style.background, track(&on).style.background);
+    let (snap, moving) = reduced.sample(&on, 100., true);
+    assert!(!moving, "reduced motion snaps");
+    assert_eq!(thumb(&snap).style.translate_x, travel);
+    let (done, moving) = normal.sample(&on, 400., false);
+    assert!(!moving);
+    assert_eq!(thumb(&done).style.translate_x, travel);
+}
+
+#[test]
+fn textarea_multiline_two_way_signal_rows_semantics_and_focus_order() {
+    use deka_native_ui::Application;
+    let mut state = None;
+    let app = UiApp::new(|| {
+        let text = signal("Line one".to_owned());
+        let disabled = signal(false);
+        state = Some((text, disabled));
+        view! {<view class="p-4 gap-3">
+            <Textarea id="bio" label="Bio" rows={3} placeholder="About you" value={text} disabled={disabled}/>
+            <Button label="Clear" on_press={move || text.set(String::new())}/>
+            <p>"Bio: {text}"</p>
+        </view>}
+    });
+    let (text, disabled) = state.unwrap();
+    let controls = app.text_controls();
+    assert_eq!(controls.len(), 1);
+    assert!(controls[0].multiline, "the host editor runs multiline");
+    assert_eq!(controls[0].value, "Line one");
+    assert_eq!(controls[0].placeholder, "About you");
+    // The editor text inset is the field's padding, the same as Select's trigger.
+    assert_eq!(controls[0].inset, (12., 10.));
+    let mut browser = BrowserApp::new(app);
+    let editor = id(&browser, "Bio");
+    assert_eq!(node(&browser, "Bio")["role"], "textarea");
+    // Three 24px rows plus the 10px top and bottom insets.
+    assert_eq!(rect(&mut browser, "Bio")["height"], 92.);
+    assert!(browser.key("Tab", false));
+    assert_eq!(browser.focus(), Some(editor.clone()));
+    assert!(browser.input(&editor, "Line one\nLine two"));
+    assert_eq!(text.get().unwrap(), "Line one\nLine two");
+    assert_eq!(node(&browser, "Bio")["value"], "Line one\nLine two");
+    assert!(contains(&frame(&mut browser), "Bio: Line one\nLine two"));
+    assert!(browser.key("Tab", false));
+    assert_eq!(browser.focus(), Some(id(&browser, "Clear")));
+    assert!(browser.key("Enter", false));
+    assert_eq!(text.get().unwrap(), "");
+    assert_eq!(node(&browser, "Bio")["value"], "");
+    disabled.set(true);
+    assert_eq!(node(&browser, "Bio")["disabled"], true);
+    browser.blur();
+    assert!(browser.key("Tab", false));
+    assert_eq!(browser.focus(), Some(id(&browser, "Clear")));
+}
+
+#[test]
+fn select_popup_keyboard_typeahead_escape_pointer_focus_return_and_semantics() {
+    let mut state = None;
+    let app = UiApp::new(|| {
+        let language = signal(Some("en".to_owned()));
+        state = Some(language);
+        let mut german = ListItem::new("de", "German");
+        german.disabled = true;
+        let options = vec![
+            ListItem::new("en", "English"),
+            ListItem::new("fr", "French"),
+            german,
+            ListItem::new("fi", "Finnish"),
+            ListItem::new("ja", "Japanese"),
+        ];
+        view! {<view class="p-4 gap-3">
+            <Select id="language" label="Language" options={options} selected={language}/>
+            <Input label="Next field" value={signal(String::new())}/>
+        </view>}
+    });
+    let language = state.unwrap();
+    let mut browser = BrowserApp::new(app);
+    frame(&mut browser);
+    let trigger = id(&browser, "Language");
+    let combobox = node(&browser, "Language");
+    assert_eq!(combobox["role"], "combobox");
+    assert_eq!(combobox["value"], "English");
+    assert_eq!(combobox["expanded"], false);
+    assert_eq!(combobox["hasPopup"], "listbox");
+    assert!(!semantics(&browser).iter().any(|n| n["role"] == "listbox"));
+
+    // Pointer opens on the chosen option.
+    click(&mut browser, "Language");
+    frame(&mut browser);
+    assert_eq!(node(&browser, "Language")["expanded"], true);
+    let listbox = semantics(&browser)
+        .into_iter()
+        .find(|n| n["role"] == "listbox")
+        .unwrap();
+    assert_eq!(listbox["name"], "Language");
+    let options: Vec<_> = semantics(&browser)
+        .into_iter()
+        .filter(|n| n["role"] == "option")
+        .collect();
+    assert_eq!(options.len(), 5);
+    assert!(options.iter().all(|n| n["parent"] == listbox["id"]));
+    assert_eq!(node(&browser, "English")["selected"], true);
+    assert_eq!(node(&browser, "French")["selected"], false);
+    assert_eq!(node(&browser, "German")["disabled"], true);
+    assert_eq!(browser.focus(), Some(id(&browser, "English")));
+    // Arrows wrap and skip the disabled option; Home/End jump.
+    for (key, expected) in [
+        ("ArrowDown", "French"),
+        ("ArrowDown", "Finnish"),
+        ("ArrowUp", "French"),
+        ("End", "Japanese"),
+        ("ArrowDown", "English"),
+        ("ArrowUp", "Japanese"),
+        ("Home", "English"),
+        // Type-ahead: the next option starting with the typed character.
+        ("f", "French"),
+        ("F", "Finnish"),
+        ("f", "French"),
+        ("j", "Japanese"),
+        ("g", "Japanese"),
+    ] {
+        assert!(browser.key(key, false));
+        frame(&mut browser);
+        assert_eq!(browser.focus(), Some(id(&browser, expected)), "{key}");
+    }
+    assert_eq!(
+        language.get().unwrap().as_deref(),
+        Some("en"),
+        "moving never selects"
+    );
+    assert!(browser.key("Enter", false));
+    frame(&mut browser);
+    assert_eq!(language.get().unwrap().as_deref(), Some("ja"));
+    assert_eq!(
+        browser.focus(),
+        Some(trigger.clone()),
+        "focus returns to the trigger"
+    );
+    assert!(!semantics(&browser).iter().any(|n| n["role"] == "option"));
+    assert_eq!(node(&browser, "Language")["value"], "Japanese");
+    assert_eq!(node(&browser, "Language")["expanded"], false);
+
+    // Keyboard open on the chosen option, Escape closes without choosing.
+    assert!(browser.key("ArrowDown", false));
+    frame(&mut browser);
+    assert_eq!(browser.focus(), Some(id(&browser, "Japanese")));
+    assert_eq!(node(&browser, "Japanese")["selected"], true);
+    assert!(browser.key("ArrowUp", false));
+    assert!(browser.key("Escape", false));
+    frame(&mut browser);
+    assert_eq!(browser.focus(), Some(trigger.clone()));
+    assert_eq!(
+        language.get().unwrap().as_deref(),
+        Some("ja"),
+        "Escape never selects"
+    );
+    assert!(!semantics(&browser).iter().any(|n| n["role"] == "listbox"));
+
+    // Type-ahead on the closed trigger opens on the match; Space chooses.
+    assert!(browser.key("e", false));
+    frame(&mut browser);
+    assert_eq!(browser.focus(), Some(id(&browser, "English")));
+    assert!(browser.key(" ", false));
+    frame(&mut browser);
+    assert_eq!(language.get().unwrap().as_deref(), Some("en"));
+    assert_eq!(browser.focus(), Some(trigger.clone()));
+
+    // Pointer choice; a disabled option is inert.
+    click(&mut browser, "Language");
+    frame(&mut browser);
+    assert!(!browser.activate(&id(&browser, "German")));
+    click(&mut browser, "Finnish");
+    frame(&mut browser);
+    assert_eq!(language.get().unwrap().as_deref(), Some("fi"));
+    assert_eq!(browser.focus(), Some(trigger.clone()));
+    assert!(!semantics(&browser).iter().any(|n| n["role"] == "option"));
+
+    // Programmatic selection updates the trigger; no selection shows the placeholder.
+    language.set(Some("fr".into()));
+    assert_eq!(node(&browser, "Language")["value"], "French");
+    language.set(None);
+    assert_eq!(node(&browser, "Language")["value"], "Choose…");
+    assert!(browser.key("Tab", false));
+    assert_eq!(browser.focus(), Some(id(&browser, "Next field")));
 }

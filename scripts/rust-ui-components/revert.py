@@ -75,11 +75,55 @@ CASES = [
      'row: Box::new(move |key| crate::context::restore(&context, || row(key))),',
      'row: Box::new(move |key| row(key)),',
      'provided_theme_reaches_nested_and_later_mounted_components_and_subtree_override_wins'),
+    ('checkbox-toggle', COMPONENTS,
+     'checked.set(!checked.get().unwrap_or(false));', '// Reverted toggle.',
+     'checkbox_pointer_space_toggle_checked_state_mark_and_disabled'),
+    ('checkbox-space-key', COMPONENTS,
+     'if matches!(event, Event::KeyDown(key) if key == " ") {',
+     'if matches!(event, Event::KeyDown(key) if key == "Enter") {',
+     'checkbox_pointer_space_toggle_checked_state_mark_and_disabled'),
+    ('checkbox-mark', COMPONENTS,
+     'if on() { "opacity-100" } else { "opacity-0" }', '"opacity-100"',
+     'checkbox_pointer_space_toggle_checked_state_mark_and_disabled'),
+    ('checked-semantics', VIEW,
+     'checked: node.attribute("aria-checked").map(|v| v == "true"),', 'checked: None,',
+     'checkbox_pointer_space_toggle_checked_state_mark_and_disabled'),
+    ('switch-role', NATIVE, '"switch" => Self::Switch,', '',
+     'switch_pointer_space_toggle_role_and_thumb_motion_respects_reduced_motion'),
+    ('switch-thumb-motion', COMPONENTS,
+     'w-5 h-5 rounded-lg bg-[{}] {} transition-transform duration-160 ease-out',
+     'w-5 h-5 rounded-lg bg-[{}] {} transition-none duration-160 ease-out',
+     'switch_pointer_space_toggle_role_and_thumb_motion_respects_reduced_motion'),
+    ('textarea-multiline', COMPONENTS, 'tag: "textarea",', 'tag: "input",',
+     'textarea_multiline_two_way_signal_rows_semantics_and_focus_order'),
+    ('textarea-rows', COMPONENTS, 'height: rows.clamp(1, 40) * 6 + 5,', 'height: 26,',
+     'textarea_multiline_two_way_signal_rows_semantics_and_focus_order'),
+    ('editor-inset', VIEW, '(padding.left, padding.top)', '(4., 4.)',
+     'textarea_multiline_two_way_signal_rows_semantics_and_focus_order'),
+    ('button-variant', COMPONENTS, '.action_class(variant == ButtonVariant::Primary),',
+     '.action_class(true),',
+     'button_secondary_variant_uses_surface_and_primary_stays_the_default'),
+    ('select-choice', COMPONENTS,
+     'selected.set(Some(options[index].key.clone()));', '// Reverted choice.',
+     'select_popup_keyboard_typeahead_escape_pointer_focus_return_and_semantics'),
+    ('select-focus-return', COMPONENTS,
+     '            open.set(false);\n            request_focus(&trigger, "select");',
+     '            open.set(false);',
+     'select_popup_keyboard_typeahead_escape_pointer_focus_return_and_semantics'),
+    ('select-roving', COMPONENTS,
+     'roving(enabled, index, key, "ArrowUp", "ArrowDown")',
+     'roving(enabled, index, key, "Reverted", "Reverted")',
+     'select_popup_keyboard_typeahead_escape_pointer_focus_return_and_semantics'),
+    ('select-typeahead', COMPONENTS,
+     '.is_some_and(|first| first.to_lowercase().eq(typed.to_lowercase()))',
+     '.is_some_and(|_| false)',
+     'select_popup_keyboard_typeahead_escape_pointer_focus_return_and_semantics'),
 ]
 # The theme test observes controls, so revert their surface/accent too.
 def mutation(name, text):
     if name == 'dark-theme-tokens':
-        for old, new in [("#2a2018","#fbf8f0"),("#f5efe2","#1a1611"),("#3ccb77","#0c8b43")]:
+        # Muted and border too: toggle tracks and field outlines use them.
+        for old, new in [("#2a2018","#fbf8f0"),("#f5efe2","#1a1611"),("#3ccb77","#0c8b43"),("#a8937c","#6a5b4c"),("#4d3e30","#d6cbb8")]:
             text = text.replace(old, new)
         # Both themes must now use the light accent foreground.
         text = text.replace('accent_foreground: "#1a1611"', 'accent_foreground: "#ffffff"')

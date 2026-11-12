@@ -406,7 +406,7 @@ impl<A: Application> Content for UiContent<A> {
         for c in controls {
             if let Some((rect, clip)) = bounds.get(&c.id) {
                 let editor = self.editors.get_mut(&c.id).unwrap();
-                editor.place(*rect, *clip);
+                editor.place(*rect, *clip, c.inset);
                 editor.decoration(
                     &mut self.scene,
                     self.active && self.focused.as_ref() == Some(&c.id),
@@ -420,7 +420,7 @@ impl<A: Application> Content for UiContent<A> {
                 self.renderer.editor_text(
                     &mut self.scene,
                     value,
-                    editor.multiline.then_some((editor.rect.width - 8.).max(1.)),
+                    editor.wrap_width(),
                     editor.origin,
                     editor.clip,
                     crate::scene::EditorTextStyle {

@@ -34,6 +34,8 @@ impl WireNode {
         if matches!(self.tag.as_str(), "input" | "textarea") {
             style.width = crate::Length::Px(240.);
             style.height = crate::Length::Px(if self.tag == "textarea" { 96. } else { 32. });
+            // The editor's default text inset; `p-*` classes change it.
+            style.padding = crate::Edges::all(4.);
             style.clip = true;
         }
         crate::apply_classes(&mut style, &self.classes)?;

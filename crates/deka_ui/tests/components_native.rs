@@ -292,6 +292,25 @@ fn offscreen_light_dark_screenshots_for_every_component() {
             );
             std::fs::write(out.join(format!("{}-{name}.rgba", showcase.id)), &shot.rgba).unwrap();
             frames.push(shot.rgba);
+            // The settings page's other sections: preferences with the usage
+            // checkbox checked and the theme listbox open.
+            if showcase.id == "settings" {
+                for (tab, clicks) in [
+                    ("Notifications", &[][..]),
+                    ("Preferences", &["Send usage data", "Theme"][..]),
+                ] {
+                    click(&mut session, tab);
+                    session.frame(560., 480., 1.);
+                    for label in clicks {
+                        click(&mut session, label);
+                        session.frame(560., 480., 1.);
+                    }
+                    let scene = session.frame(560., 480., 1.).clone();
+                    let shot = snapshot(&scene, 1.).expect("production GPU must render offscreen");
+                    let file = format!("settings-{}-{name}.rgba", tab.to_lowercase());
+                    std::fs::write(out.join(file), &shot.rgba).unwrap();
+                }
+            }
         }
         assert_ne!(frames[0], frames[1], "light and dark must differ");
     }
@@ -494,5 +513,169 @@ fn native_menu_arrow_wrap_disabled_selection_and_escape_restore() {
             .semantics()
             .iter()
             .any(|n| n.role == deka_native_ui::SemanticRole::Menu)
+    );
+}
+
+/// The platform's view of the accessibility tree: incremental updates applied
+/// in order, as an assistive-technology adapter consumes them.
+#[derive(Default)]
+struct Accessible(
+    std::collections::HashMap<
+        deka_native_ui::window::accesskit_events::NodeId,
+        deka_native_ui::window::accesskit_events::Node,
+    >,
+);
+impl Accessible {
+    fn find(
+        &mut self,
+        session: &mut DesktopSession<UiApp>,
+        role: Role,
+        label: &str,
+    ) -> deka_native_ui::window::accesskit_events::Node {
+        let update = session.accessibility(1.);
+        if update.tree.is_some() {
+            self.0.clear();
+        }
+        self.0.extend(update.nodes);
+        // Only nodes still reachable from the current semantics count.
+        let live: Vec<_> = session
+            .app()
+            .semantics()
+            .into_iter()
+            .filter(|n| !n.hidden)
+            .map(|n| n.name)
+            .collect();
+        self.0
+            .values()
+            .find(|n| {
+                n.role() == role && n.label() == Some(label) && live.iter().any(|l| l == label)
+            })
+            .unwrap_or_else(|| panic!("no {role:?} {label}"))
+            .clone()
+    }
+}
+
+#[test]
+fn native_settings_switch_checkbox_select_textarea_keys_and_accessibility() {
+    use deka_native_ui::window::accesskit_events::Toggled;
+    let mut session = DesktopSession::new(deka_ui::tour::app("component-settings-light").unwrap());
+    session.frame(560., 480., 1.);
+    let mut tree = Accessible::default();
+    // Field text starts at the field's padding (12px, 10px), as Select's does.
+    let scene = session.frame(560., 480., 1.).clone();
+    for control in session.app().text_controls() {
+        let field = scene
+            .nodes
+            .iter()
+            .find(|n| n.id == control.id)
+            .unwrap()
+            .rect;
+        let glyphs: Vec<_> = scene
+            .paint
+            .iter()
+            .filter(|p| p.image.is_some() && field.contains(p.rect.x, p.rect.y))
+            .map(|p| p.rect)
+            .collect();
+        assert!(!glyphs.is_empty());
+        let left = glyphs.iter().map(|r| r.x).fold(f32::MAX, f32::min);
+        let top = glyphs.iter().map(|r| r.y).fold(f32::MAX, f32::min);
+        assert!(left >= field.x + 11., "text inset {}", left - field.x);
+        assert!(top >= field.y + 9., "text inset {}", top - field.y);
+    }
+    // Account: the bio is a multiline host editor.
+    click(&mut session, "Bio");
+    session.keyboard(command("a"));
+    session.event(&WindowEvent::Ime(Ime::Commit("One".into())), 1.);
+    session.keyboard(key("enter"));
+    session.event(&WindowEvent::Ime(Ime::Commit("Two".into())), 1.);
+    session.frame(560., 480., 1.);
+    let bio = session
+        .app()
+        .text_controls()
+        .into_iter()
+        .find(|c| c.multiline)
+        .unwrap();
+    assert_eq!(bio.value, "One\nTwo");
+    tree.find(&mut session, Role::MultilineTextInput, "Bio");
+    // Notifications: Space toggles a switch, Enter does not.
+    click(&mut session, "Notifications");
+    session.frame(560., 480., 1.);
+    assert_eq!(
+        tree.find(&mut session, Role::Switch, "Email updates")
+            .toggled(),
+        Some(Toggled::True)
+    );
+    session.keyboard(key("tab"));
+    assert_eq!(
+        session.focus(),
+        Some(named_id(&session, "Email updates").as_str())
+    );
+    session.keyboard(key("space"));
+    session.frame(560., 480., 1.);
+    assert_eq!(
+        tree.find(&mut session, Role::Switch, "Email updates")
+            .toggled(),
+        Some(Toggled::False)
+    );
+    session.keyboard(key("enter"));
+    session.frame(560., 480., 1.);
+    assert_eq!(
+        tree.find(&mut session, Role::Switch, "Email updates")
+            .toggled(),
+        Some(Toggled::False)
+    );
+    // Preferences: checkbox and a keyboard-driven select.
+    click(&mut session, "Preferences");
+    session.frame(560., 480., 1.);
+    click(&mut session, "Send usage data");
+    session.frame(560., 480., 1.);
+    assert_eq!(
+        tree.find(&mut session, Role::CheckBox, "Send usage data")
+            .toggled(),
+        Some(Toggled::True)
+    );
+    let language = named_id(&session, "Language");
+    click(&mut session, "Language");
+    session.frame(560., 480., 1.);
+    tree.find(&mut session, Role::ListBox, "Language");
+    let expanded = tree.find(&mut session, Role::ComboBox, "Language");
+    assert_eq!(expanded.is_expanded(), Some(true));
+    assert_eq!(
+        expanded.has_popup(),
+        Some(deka_native_ui::window::accesskit_events::HasPopup::Listbox)
+    );
+    assert_eq!(
+        session.focus(),
+        Some(named_id(&session, "English").as_str())
+    );
+    session.keyboard(key("down"));
+    assert_eq!(
+        session.focus(),
+        Some(named_id(&session, "Français").as_str())
+    );
+    session.keyboard(key("enter"));
+    session.frame(560., 480., 1.);
+    assert_eq!(session.focus(), Some(language.as_str()));
+    let combobox = tree.find(&mut session, Role::ComboBox, "Language");
+    assert_eq!(combobox.value(), Some("Français"));
+    assert_eq!(combobox.is_expanded(), Some(false));
+    // Saving applies the theme choice to the whole page.
+    click(&mut session, "Theme");
+    session.frame(560., 480., 1.);
+    session.keyboard(key("end"));
+    session.keyboard(key("enter"));
+    click(&mut session, "Save");
+    let scene = session.frame(560., 480., 1.).clone();
+    assert!(
+        scene
+            .nodes
+            .iter()
+            .any(|n| n.text.as_deref() == Some("Saved"))
+    );
+    let dark =
+        u32::from_str_radix(Theme::Dark.tokens().background.trim_start_matches('#'), 16).unwrap();
+    assert_eq!(
+        deka_native_ui::snapshot(&scene, 1.).unwrap().pixel(2, 2),
+        [(dark >> 16) as u8, (dark >> 8) as u8, dark as u8, 255]
     );
 }
